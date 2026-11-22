@@ -15,14 +15,14 @@
     "test:e2e:debug": "playwright test --debug"
   },
   "devDependencies": {
-    "@playwright/test": "^1.56.1",
-    "@testing-library/dom": "^10.4.1",
-    "@vitest/ui": "^4.0.9",
-    "happy-dom": "^20.8.9",
-    "jsdom": "^27.2.0",
-    "typescript": "^5.8.3",
-    "vite": "^8.1.2",
-    "vitest": "^4.1.11"
+    "@playwright/test": "^1.65.1",
+    "@testing-library/dom": "^10.4.2",
+    "@vitest/ui": "^5.1.1",
+    "happy-dom": "^21.0.4",
+    "jsdom": "^31.0.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.1"
   },
   "dependencies": {
     "isthiscoloursimilar": "github:hamada147/IsThisColourSimilar"

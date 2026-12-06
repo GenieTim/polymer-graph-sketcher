@@ -95,7 +95,7 @@ if (typeof HTMLCanvasElement !== 'undefined') {
 }
 
 // Mock MediaRecorder for video encoding tests
-global.MediaRecorder = class MediaRecorder {
+globalThis.MediaRecorder = class MediaRecorder {
   static isTypeSupported = vi.fn(() => true);
   
   ondataavailable: ((event: any) => void) | null = null;
@@ -142,20 +142,20 @@ global.MediaRecorder = class MediaRecorder {
 } as any;
 
 // Mock URL.createObjectURL and revokeObjectURL
-global.URL.createObjectURL = vi.fn(() => 'blob:mock-url');
-global.URL.revokeObjectURL = vi.fn();
+globalThis.URL.createObjectURL = vi.fn(() => 'blob:mock-url');
+globalThis.URL.revokeObjectURL = vi.fn();
 
 // Mock requestAnimationFrame
-global.requestAnimationFrame = vi.fn((callback) => {
+globalThis.requestAnimationFrame = vi.fn((callback) => {
   setTimeout(callback, 16); // ~60fps
   return 1;
 }) as any;
 
-global.cancelAnimationFrame = vi.fn();
+globalThis.cancelAnimationFrame = vi.fn();
 
 // Mock ImageData if not available
 if (typeof ImageData === 'undefined') {
-  (global as any).ImageData = class ImageData {
+  (globalThis as any).ImageData = class ImageData {
     public readonly width: number;
     public readonly height: number;
     public readonly data: Uint8ClampedArray;

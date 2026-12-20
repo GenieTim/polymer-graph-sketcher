@@ -445,6 +445,7 @@ export class SVGCanvasRenderingContext2D implements CanvasRenderingContext2D {
   fontKerning!: CanvasFontKerning;
   fontStretch: CanvasFontStretch = "normal";
   fontVariantCaps: CanvasFontVariantCaps = "normal";
+  lang: string = "inherit";
   letterSpacing!: string;
   textAlign: CanvasTextAlign = "left";
   textBaseline!: CanvasTextBaseline;

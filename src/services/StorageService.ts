@@ -1,5 +1,5 @@
 import { Graph } from "../models/Graph";
-import { GlobalSettings } from "../utils/GlobalSettings";
+import { GlobalSettings, parseMovieResolution } from "../utils/GlobalSettings";
 
 /**
  * Serialized animation data for stop-motion recordings
@@ -76,7 +76,16 @@ export class StorageService {
       version: this.STORAGE_VERSION,
       timestamp: new Date().toISOString(),
       graph: graph,  // Graph already has proper toJSON via its structure
-      settings: settings,  // Settings already has proper toJSON via its structure
+      settings: {
+        ...settings,
+        // Never persist the temporary scaling of an export that is currently running
+        isScaled: false,
+        exportScaleFactor: 1,
+        canvasSize: {
+          x: Math.round(settings.canvasSize.x / settings.exportScaleFactor),
+          y: Math.round(settings.canvasSize.y / settings.exportScaleFactor),
+        },
+      },
     };
 
     // Only include animations if they exist
@@ -147,6 +156,13 @@ export class StorageService {
     if (data.backgroundColor !== undefined) {
       settings.backgroundColor = data.backgroundColor;
     }
+    if (data.borderColor !== undefined) {
+      settings.borderColor = data.borderColor;
+    }
+    if (data.interpolationMode !== undefined) {
+      settings.interpolationMode = data.interpolationMode;
+    }
+    settings.movieResolution = parseMovieResolution(data.movieResolution);
     if (data.imageScaleFactor !== undefined) {
       settings.imageScaleFactor = data.imageScaleFactor;
     }

@@ -115,14 +115,15 @@ export class CanvasFacade {
     scaleFactor: number,
     app: any,
     graph: any,
-    _settings: GlobalSettings
+    _settings: GlobalSettings,
+    evenDimensions: boolean = false
   ): T | Promise<T> {
+    // Scale for export (first, as this throws if another export is running)
+    this.scalingService.scaleForExport(scaleFactor, graph, evenDimensions);
+
     // Disable interactive rendering (selection circles, temporary elements)
     const originalRenderMode = app.renderModeInteractive.value;
     app.renderModeInteractive.value = false;
-
-    // Scale for export
-    this.scalingService.scaleForExport(scaleFactor, graph);
 
     try {
       // Execute callback

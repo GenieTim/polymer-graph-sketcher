@@ -96,10 +96,8 @@ export class Application {
       const nodes: Drawable[] = [];
 
       for (const drawable of graphDrawables) {
-        // Check if it's a Circle (node) or Line (edge) based on constructor name
-        // We check the name because of how classes are loaded in the container
-        const constructorName = drawable.constructor.name;
-        if (constructorName === "Circle") {
+        // Note: do not compare class names here, they are minified in production
+        if (drawable instanceof Circle) {
           nodes.push(drawable);
         } else {
           // Line, PartialLine, or any other drawable

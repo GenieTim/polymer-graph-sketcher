@@ -1,7 +1,7 @@
 import { Action } from "./Action";
 import { Node, graph } from "../models";
 import { Point } from "../models";
-import { selection } from "../services/SelectionService";
+import { Selectable, selection } from "../services/SelectionService";
 import { UIFacade } from "../facades/UIFacade";
 
 /**
@@ -10,6 +10,10 @@ import { UIFacade } from "../facades/UIFacade";
  * retrieved from the UI elements, and selects the newly created node.
  */
 export class AddNodeAction implements Action {
+  /** The created node, reused when redoing, since later actions refer to this object */
+  private node: Node | null = null;
+  private previousSelection: Selectable[] = [];
+
   /**
    * Creates a new AddNodeAction.
    *
@@ -31,23 +35,25 @@ export class AddNodeAction implements Action {
    * 4. Selecting the newly created node
    */
   do() {
-    graph.setNode(
-      new Node(
-        this.nodeId,
-        this.position,
-        this.uiFacade.getInputValueAsNumber("vertexRadius"),
-        this.uiFacade.getInputValueAsNumber("vertexStrokeWidth"),
-        this.uiFacade.getInputValue("nodeFillColor"),
-        this.uiFacade.getInputValue("nodeColor")
-      )
+    this.node ??= new Node(
+      this.nodeId,
+      this.position,
+      this.uiFacade.getInputValueAsNumber("vertexRadius"),
+      this.uiFacade.getInputValueAsNumber("vertexStrokeWidth"),
+      this.uiFacade.getInputValue("nodeFillColor"),
+      this.uiFacade.getInputValue("nodeColor")
     );
-    selection.setItem(graph.getNode(this.nodeId));
+    graph.setNode(this.node);
+    this.previousSelection = selection.getSelectedItems();
+    selection.setItem(this.node);
   }
 
   /**
-   * Undoes the node addition by removing the node from the graph.
+   * Undoes the node addition by removing the node from the graph
+   * and restoring the previous selection.
    */
   undo() {
     graph.deleteNode(this.nodeId);
+    selection.setSelectedItems(this.previousSelection);
   }
 }

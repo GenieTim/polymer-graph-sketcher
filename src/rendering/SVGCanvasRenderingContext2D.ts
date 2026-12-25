@@ -19,6 +19,9 @@ export class SVGCanvasRenderingContext2D implements CanvasRenderingContext2D {
   private lastElement: SVGElement;
   private currentGroup: SVGGElement | null = null;
   private prevState: DrawingState | null = null;
+  /** The points of the current path, and the elements created for its lines */
+  private pathPoints: Point[] = [];
+  private pathLines: SVGElement[] = [];
   currentXOffset: number = 0;
   currentYOffset: number = 0;
   currentRotationRad: number = 0;
@@ -27,6 +30,7 @@ export class SVGCanvasRenderingContext2D implements CanvasRenderingContext2D {
     this.svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     this.svg.setAttribute("width", width.toString());
     this.svg.setAttribute("height", height.toString());
+    this.svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
     this.lastElement = this.svg;
   }
 
@@ -155,7 +159,12 @@ export class SVGCanvasRenderingContext2D implements CanvasRenderingContext2D {
         p2.y >= parseFloat(this.svg.getAttribute("height") as string))
     ) {
       this.addElement(line);
+      this.pathLines.push(line);
     }
+    if (this.pathPoints.length === 0) {
+      this.pathPoints.push(p1);
+    }
+    this.pathPoints.push(p2);
     this.currentX = x;
     this.currentY = y;
   }
@@ -169,7 +178,29 @@ export class SVGCanvasRenderingContext2D implements CanvasRenderingContext2D {
     if (path || fillRule) {
       throw new Error("Method not implemented.");
     }
+    if (this.pathPoints.length > 2) {
+      this.fillPolygon();
+      return;
+    }
     this.addStyles(this.stylesToCSS(true, false));
+  }
+
+  /**
+   * Replace the individual lines of the current path by a filled polygon
+   */
+  private fillPolygon(): void {
+    this.pathLines.forEach((line) => line.remove());
+    const polygon = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "polygon"
+    );
+    polygon.setAttribute(
+      "points",
+      this.pathPoints.map((p) => `${p.x},${p.y}`).join(" ")
+    );
+    polygon.setAttribute("style", `fill: ${this.fillStyle}; stroke: none`);
+    this.addElement(polygon);
+    this.beginPath();
   }
 
   private addStyles(newStyle: string) {
@@ -275,7 +306,10 @@ export class SVGCanvasRenderingContext2D implements CanvasRenderingContext2D {
   // Placeholder properties and methods to satisfy the CanvasRenderingContext2D interface
   currentX: number = 0;
   currentY: number = 0;
-  beginPath(): void {}
+  beginPath(): void {
+    this.pathPoints = [];
+    this.pathLines = [];
+  }
   closePath(): void {}
   // ... (other methods and properties from the interface would need to be implemented as well)
   canvas!: HTMLCanvasElement;

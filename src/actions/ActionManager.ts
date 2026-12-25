@@ -34,8 +34,8 @@ export class ActionManager {
    * @param action - The action to add and execute
    */
   addAction(action: Action): void {
-    this.doneStack.push(action);
     action.do();
+    this.doneStack.push(action);
     this.undoneStack = [];
     this.afterActionCallback();
   }
@@ -68,5 +68,13 @@ export class ActionManager {
       this.doneStack.push(action);
       this.afterActionCallback();
     }
+  }
+
+  /**
+   * Forgets all actions. To be used when the graph they refer to is replaced.
+   */
+  clear(): void {
+    this.doneStack = [];
+    this.undoneStack = [];
   }
 }

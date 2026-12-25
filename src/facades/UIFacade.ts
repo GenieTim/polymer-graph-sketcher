@@ -1,3 +1,5 @@
+import { InterpolationMode, type GlobalSettings } from "../utils/GlobalSettings";
+
 /**
  * Facade for UI operations
  * Centralizes DOM element access and UI updates
@@ -141,12 +143,44 @@ export class UIFacade {
   }
 
   /**
+   * Update the inputs that reflect persisted settings
+   */
+  updateSettingsUI(settings: GlobalSettings): void {
+    this.updateCanvasSizeUI(settings.canvasSize.x, settings.canvasSize.y);
+    this.setValue("backgroundColor", settings.backgroundColor);
+    this.setValue("borderColor", settings.borderColor);
+    const disablePBC = this.getElement<HTMLInputElement>("disablePBC");
+    if (disablePBC) {
+      disablePBC.checked = settings.disablePBC;
+    }
+    this.setValue("movieResolution", settings.movieResolution);
+    // Cubic and Catmull-Rom give identical curves, so that only one of them is offered
+    this.setValue(
+      "interpolationMode",
+      settings.interpolationMode === InterpolationMode.CATMULL_ROM
+        ? InterpolationMode.CUBIC
+        : settings.interpolationMode
+    );
+  }
+
+  /**
+   * The interpolation mode only matters when interpolating at all
+   */
+  updateInterpolationModeAvailability(): void {
+    const select = this.getElement<HTMLSelectElement>("interpolationMode");
+    if (select) {
+      select.disabled = !this.getInputChecked("stopMotionInterpolate");
+    }
+  }
+
+  /**
    * Update movie recording status
    */
   updateMovieRecordingStatus(message: string): void {
     const element = this.getElement("movieRecordingStatus");
     if (element) {
       element.textContent = message;
+      element.style.display = message ? "" : "none";
     }
   }
 

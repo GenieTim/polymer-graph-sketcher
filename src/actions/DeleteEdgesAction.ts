@@ -1,6 +1,6 @@
 import { Action } from "./Action";
 import { Node, Edge, graph } from "../models";
-import { selection } from "../services/SelectionService";
+import { Selectable, selection } from "../services/SelectionService";
 
 /**
  * Action that handles the deletion of edges connected to specified nodes in the graph.
@@ -11,6 +11,8 @@ import { selection } from "../services/SelectionService";
 export class DeleteEdgesAction implements Action {
   /** Stores the edges that are removed by this action for later restoration during undo */
   private edges: Edge[] = [];
+  private deletedEdges: { item: Edge; index: number }[] = [];
+  private previousSelection: Selectable[] = [];
 
   /**
    * Creates a new DeleteEdgesAction.
@@ -24,12 +26,10 @@ export class DeleteEdgesAction implements Action {
     affectedNodes: Node[],
     private additionalNode: Node | null
   ) {
-    if (additionalNode) {
-      affectedNodes.push(additionalNode);
-    }
-    this.edges = graph.getEdgesInvolvingNodes(
-      affectedNodes.map((node) => node.id)
-    );
+    const nodes = additionalNode
+      ? [...affectedNodes, additionalNode]
+      : affectedNodes;
+    this.edges = graph.getEdgesInvolvingNodes(nodes.map((node) => node.id));
   }
 
   /**
@@ -37,6 +37,11 @@ export class DeleteEdgesAction implements Action {
    * If an additional node was specified, adds it to the current selection after deletion.
    */
   do() {
+    this.previousSelection = selection.getSelectedItems();
+    this.deletedEdges = this.edges.map((item) => ({
+      item,
+      index: graph.getAllEdges().indexOf(item),
+    }));
     this.edges.forEach((edge) => {
       graph.deleteEdge(edge);
     });
@@ -46,15 +51,11 @@ export class DeleteEdgesAction implements Action {
   }
 
   /**
-   * Undoes the edge deletion by restoring all previously removed edges.
-   * If an additional node was added to the selection, removes it from the selection.
+   * Undoes the edge deletion by restoring all previously removed edges
+   * and the previous selection.
    */
   undo() {
-    this.edges.forEach((edge) => {
-      graph.addEdge(edge.fromId, edge.toId, edge.color, edge.weight);
-    });
-    if (this.additionalNode) {
-      selection.removeItem(this.additionalNode);
-    }
+    graph.insertEdges(this.deletedEdges);
+    selection.setSelectedItems(this.previousSelection);
   }
 }

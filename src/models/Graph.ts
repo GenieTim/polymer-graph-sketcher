@@ -6,6 +6,41 @@ import { Drawable } from "../rendering/Drawable";
 import { Circle } from "../rendering/Circle";
 import { Line } from "../rendering/Line";
 import { ArrowLine } from "../rendering/ArrowLine";
+import { GlobalSettings } from "../utils/GlobalSettings";
+
+/** Distance by which an arrow is moved to the side if there is an edge between the same nodes */
+const ARROW_EDGE_OFFSET = 10;
+
+/** Minimum distance within which a node is found by its coordinates */
+const MIN_NODE_HIT_RADIUS = 5;
+
+/**
+ * The complete state of a graph at some point in time.
+ * References the original objects, so that they keep their identity when restored.
+ */
+export interface GraphSnapshot {
+  nodes: { ref: Node; state: Node }[];
+  edges: { ref: Edge; state: Edge }[];
+  arrows: { ref: Arrow; state: Arrow }[];
+  zigzagSpacing: number;
+  zigzagLength: number;
+  zigzagEndLengths: number;
+}
+
+/**
+ * Get the offset for an arrow running in parallel to an edge
+ */
+export function getArrowEdgeOffset(): number {
+  return ARROW_EDGE_OFFSET * GlobalSettings.instance.exportScaleFactor;
+}
+
+/**
+ * Get the radius of the visible outer edge of a node.
+ * The stroke is centered on the node's radius.
+ */
+export function getVisibleNodeRadius(node: Node): number {
+  return node.radius + node.strokeWidth / 2;
+}
 
 /**
  * A class representing a graph with nodes and edges.
@@ -58,6 +93,10 @@ export class Graph {
       throw new Error(`Node with id "${id}" does not exist.`);
     }
     return this.nodes[id];
+  }
+
+  hasNode(id: number): boolean {
+    return id in this.nodes;
   }
 
   getNrOfNodes(): number {
@@ -274,6 +313,9 @@ export class Graph {
     if ("zigzagLength" in json) {
       this.zigzagLength = json.zigzagLength;
     }
+    if ("zigzagEndLengths" in json) {
+      this.zigzagEndLengths = json.zigzagEndLengths;
+    }
 
     this.cleanupEdges();
   }
@@ -344,8 +386,7 @@ export class Graph {
 
         // Check if an edge exists between the same nodes
         const hasEdge = this.hasEdgeBetween(arrow.fromId, arrow.toId);
-        // Apply offset if edge exists (offset of 8 pixels to the side)
-        const offset = hasEdge ? 10 * scalingFactor1D : 0;
+        const offset = hasEdge ? getArrowEdgeOffset() : 0;
 
         drawables.push(
           new ArrowLine(
@@ -356,8 +397,8 @@ export class Graph {
             arrow.headAtStart,
             arrow.headAtEnd,
             offset,
-            fromNode.radius * scalingFactor1D,
-            toNode.radius * scalingFactor1D
+            getVisibleNodeRadius(fromNode) * scalingFactor1D,
+            getVisibleNodeRadius(toNode) * scalingFactor1D
           )
         );
       } else {
@@ -392,7 +433,7 @@ export class Graph {
    *
    * @param {number} x - The x-coordinate to search for.
    * @param {number} y - The y-coordinate to search for.
-   * @returns {Node[]} The nodes found at the given coordinates, or null if no node is found within 5 units of the given coordinates.
+   * @returns {Node[]} The nodes found at the given coordinates, or an empty array if the coordinates are neither on a node nor within 5 units of its center.
    */
   findNodesByCoordinates(x: number, y: number): Node[] {
     let results: Node[] = [];
@@ -402,7 +443,7 @@ export class Graph {
           Math.pow(node.coordinates.y - y, 2)
       );
 
-      if (distance <= 5) {
+      if (distance <= Math.max(MIN_NODE_HIT_RADIUS, node.radius)) {
         results.push(node);
       }
     }
@@ -410,9 +451,17 @@ export class Graph {
     return results;
   }
 
+  /**
+   * Finds the node that is visible at the given coordinates, i.e., the one drawn last.
+   * Nodes that are only close to the coordinates are used if there is none.
+   */
   findNodeByCoordinates(x: number, y: number): Node | null {
-    const nodes = this.findNodesByCoordinates(x, y);
-    return nodes.length > 0 ? nodes[0] : null;
+    const nodes = this.findNodesByCoordinates(x, y).reverse();
+    const visible = nodes.find(
+      (node) =>
+        Math.hypot(node.coordinates.x - x, node.coordinates.y - y) <= node.radius
+    );
+    return visible ?? nodes[0] ?? null;
   }
 
   /**
@@ -473,6 +522,66 @@ export class Graph {
     const edge = this.edges[edgeId];
     this.edges.splice(edgeId, 1);
     return edge;
+  }
+
+  /**
+   * (Re-)insert existing edges, e.g. to undo their deletion
+   *
+   * @param edges - The edges with the index to insert them at, sorted by index.
+   */
+  insertEdges(edges: { item: Edge; index: number }[]): void {
+    edges.forEach(({ item, index }) => this.edges.splice(index, 0, item));
+  }
+
+  /**
+   * (Re-)insert existing arrows, e.g. to undo their deletion
+   *
+   * @param arrows - The arrows with the index to insert them at, sorted by index.
+   */
+  insertArrows(arrows: { item: Arrow; index: number }[]): void {
+    arrows.forEach(({ item, index }) => this.arrows.splice(index, 0, item));
+  }
+
+  /**
+   * Capture the current state, to be restored with `restoreSnapshot()`
+   */
+  createSnapshot(): GraphSnapshot {
+    const capture = <T extends object>(ref: T) => ({
+      ref,
+      state: { ...ref } as T,
+    });
+    return {
+      nodes: this.getAllNodes().map((node) => {
+        const captured = capture(node);
+        captured.state.coordinates = new Point(
+          node.coordinates.x,
+          node.coordinates.y
+        );
+        return captured;
+      }),
+      edges: this.edges.map(capture),
+      arrows: this.arrows.map(capture),
+      zigzagSpacing: this.zigzagSpacing,
+      zigzagLength: this.zigzagLength,
+      zigzagEndLengths: this.zigzagEndLengths,
+    };
+  }
+
+  /**
+   * Go back to a state captured with `createSnapshot()`
+   */
+  restoreSnapshot(snapshot: GraphSnapshot): void {
+    this.clear();
+    snapshot.nodes.forEach(({ ref, state }) => {
+      Object.assign(ref, state);
+      ref.coordinates = new Point(state.coordinates.x, state.coordinates.y);
+      this.setNode(ref);
+    });
+    this.edges = snapshot.edges.map(({ ref, state }) => Object.assign(ref, state));
+    this.arrows = snapshot.arrows.map(({ ref, state }) => Object.assign(ref, state));
+    this.zigzagSpacing = snapshot.zigzagSpacing;
+    this.zigzagLength = snapshot.zigzagLength;
+    this.zigzagEndLengths = snapshot.zigzagEndLengths;
   }
 }
 

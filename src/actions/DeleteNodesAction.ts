@@ -1,18 +1,17 @@
 import { Action } from "./Action";
-import { Node, Edge, graph } from "../models";
-import { selection } from "../services/SelectionService";
+import { Arrow, Node, Edge, graph } from "../models";
+import { Selectable, selection } from "../services/SelectionService";
 
 /**
  * Action that handles the deletion of nodes from the graph.
- * When nodes are deleted, any edges connected to those nodes are also removed.
- * This action tracks both the deleted nodes and their connected edges to enable undoing.
+ * When nodes are deleted, any edges and arrows connected to those nodes are also removed.
+ * This action tracks all of them to enable undoing.
  */
 export class DeleteNodesAction implements Action {
-  /**
-   * Stores the edges that are removed as a result of deleting the nodes.
-   * These edges are needed for the undo operation.
-   */
-  private affectedEdges: Edge[] = [];
+  /** The edges and arrows that are removed as a result of deleting the nodes */
+  private deletedEdges: { item: Edge; index: number }[] = [];
+  private deletedArrows: { item: Arrow; index: number }[] = [];
+  private previousSelection: Selectable[] = [];
 
   /**
    * Creates a new DeleteNodesAction.
@@ -23,33 +22,34 @@ export class DeleteNodesAction implements Action {
 
   /**
    * Performs the node deletion by:
-   * 1. Collecting all edges connected to the nodes being deleted
+   * 1. Collecting all edges and arrows connected to the nodes being deleted
    * 2. Removing the nodes from the current selection
    * 3. Deleting the nodes from the graph
    */
   do() {
+    const ids = new Set(this.affectedNodes.map((node) => node.id));
+    const findConnected = <T extends Edge | Arrow>(items: T[]) =>
+      items
+        .map((item, index) => ({ item, index }))
+        .filter(({ item }) => ids.has(item.fromId) || ids.has(item.toId));
+
+    this.previousSelection = selection.getSelectedItems();
+    this.deletedEdges = findConnected(graph.getAllEdges());
+    this.deletedArrows = findConnected(graph.getAllArrows());
     this.affectedNodes.forEach((node) => {
-      graph.getEdgesInvolvingNode(node.id).forEach((edge) => {
-        this.affectedEdges.push(edge);
-      });
       selection.removeItem(node);
       graph.deleteNode(node.id);
     });
   }
 
   /**
-   * Restores the previously deleted nodes and their connected edges by:
-   * 1. Re-adding the deleted nodes to the graph
-   * 2. Adding the nodes back to the selection
-   * 3. Re-creating all edges that were connected to the deleted nodes
+   * Restores the previously deleted nodes, their connected edges and arrows,
+   * as well as the previous selection.
    */
   undo() {
-    this.affectedNodes.forEach((node) => {
-      graph.setNode(node);
-      selection.addItem(node);
-    });
-    this.affectedEdges.forEach((edge) => {
-      graph.addEdge(edge.fromId, edge.toId, edge.color, edge.weight);
-    });
+    this.affectedNodes.forEach((node) => graph.setNode(node));
+    graph.insertEdges(this.deletedEdges);
+    graph.insertArrows(this.deletedArrows);
+    selection.setSelectedItems(this.previousSelection);
   }
 }

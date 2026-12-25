@@ -1,4 +1,4 @@
-import { GlobalSettings } from "../utils/GlobalSettings";
+import { GlobalSettings, MovieResolution } from "../utils/GlobalSettings";
 import { Graph } from "../models/Graph";
 import { Node } from "../models/Node";
 import { Edge } from "../models/Edge";
@@ -9,23 +9,56 @@ import { Arrow } from "../models/Arrow";
  * Used to restore everything after scaling operations
  */
 interface ScalingState {
+  canvasStyleWidth: string;
+  canvasStyleHeight: string;
   canvasWidth: number;
   canvasHeight: number;
   canvasSizeX: number;
   canvasSizeY: number;
   isScaled: boolean;
+  exportScaleFactor: number;
   nodeStates: Map<number, {
     x: number;
     y: number;
     radius: number;
     strokeWidth: number;
   }>;
-  edgeWeights: Map<string, number>; // key: "fromId-toId"
-  arrowWidths: Map<number, number>; // key: arrow id
+  // Keyed by object: neither the node pair nor the id is unique among edges/arrows
+  edgeWeights: Map<Edge, number>;
+  arrowWidths: Map<Arrow, number>;
   zigzagSpacing: number;
   zigzagLength: number;
   zigzagEndLengths: number;
 }
+
+/**
+ * Browsers silently produce an empty canvas beyond these limits
+ * (Chrome: 65535 px / 2^28 px², Safari: 16384 px / 2^28 px², Firefox: 32767 px)
+ */
+const MAX_CANVAS_SIDE = 16384;
+const MAX_CANVAS_AREA = 2 ** 28;
+
+const MOVIE_SIZES: Record<MovieResolution, { long: number; short: number }> = {
+  [MovieResolution.FULL_HD]: { long: 1920, short: 1080 },
+  [MovieResolution.QHD]: { long: 2560, short: 1440 },
+  [MovieResolution.UHD_4K]: { long: 3840, short: 2160 },
+};
+
+/**
+ * Get the factor by which to scale a canvas, so that it fits the resolution as large as possible.
+ * Portrait canvases use the resolution in portrait orientation.
+ */
+export function getMovieScaleFactor(
+  width: number,
+  height: number,
+  resolution: MovieResolution
+): number {
+  const { long, short } = MOVIE_SIZES[resolution];
+  return Math.min(long / Math.max(width, height), short / Math.min(width, height));
+}
+
+/** Round to a multiple of two; never exceeds a limit that is even itself */
+const roundToEven = (size: number): number => Math.max(2, 2 * Math.round(size / 2));
 
 /**
  * Service responsible for ALL scaling operations in the application
@@ -59,7 +92,7 @@ export class ScalingService {
   /**
    * Get the effective scaling factor for rendering
    * 
-   * During exports (PNG, movie), we use imageScaleFactor
+   * During exports (PNG, movie), we use the scale factor of the running export
    * During normal rendering, we use the provided scaling or default to 1
    * 
    * @param defaultScaling - Default scaling to use if not in export mode
@@ -68,8 +101,8 @@ export class ScalingService {
   getEffectiveScaling(defaultScaling = { x: 1, y: 1 }): { x: number; y: number } {
     if (this.settings.isScaled) {
       return {
-        x: this.settings.imageScaleFactor,
-        y: this.settings.imageScaleFactor
+        x: this.settings.exportScaleFactor,
+        y: this.settings.exportScaleFactor
       };
     }
     return defaultScaling;
@@ -96,13 +129,24 @@ export class ScalingService {
    * 
    * Call restoreFromScaling() to undo all changes
    * 
-   * @param scaleFactor - Factor to scale by (e.g., 2 for 2x resolution)
+   * The factor is reduced if the canvas would exceed what browsers support;
+   * `settings.exportScaleFactor` holds the factor actually in use.
+   *
+   * @param requestedScaleFactor - Factor to scale by (e.g., 2 for 2x resolution)
    * @param graph - Graph to scale
+   * @param evenDimensions - Whether to round the canvas to even dimensions, as preferred by video players
    */
-  scaleForExport(scaleFactor: number, graph: Graph): void {
+  scaleForExport(requestedScaleFactor: number, graph: Graph, evenDimensions: boolean = false): void {
     if (this.savedState !== null) {
       throw new Error("Already in scaled state. Call restoreFromScaling() first.");
     }
+
+    const { width, height } = this.canvas;
+    const scaleFactor = Math.min(
+      requestedScaleFactor,
+      MAX_CANVAS_SIDE / Math.max(width, height),
+      Math.sqrt(MAX_CANVAS_AREA / (width * height))
+    );
 
     // Capture current state
     const nodeStates = new Map<number, { x: number; y: number; radius: number; strokeWidth: number }>();
@@ -115,23 +159,25 @@ export class ScalingService {
       });
     });
 
-    const edgeWeights = new Map<string, number>();
+    const edgeWeights = new Map<Edge, number>();
     graph.getAllEdges().forEach((edge: Edge) => {
-      const key = `${edge.fromId}-${edge.toId}`;
-      edgeWeights.set(key, edge.weight);
+      edgeWeights.set(edge, edge.weight);
     });
 
-    const arrowWidths = new Map<number, number>();
+    const arrowWidths = new Map<Arrow, number>();
     graph.getAllArrows().forEach((arrow: Arrow) => {
-      arrowWidths.set(arrow.id, arrow.width);
+      arrowWidths.set(arrow, arrow.width);
     });
 
     this.savedState = {
+      canvasStyleWidth: this.canvas.style.width,
+      canvasStyleHeight: this.canvas.style.height,
       canvasWidth: this.canvas.width,
       canvasHeight: this.canvas.height,
       canvasSizeX: this.settings.canvasSize.x,
       canvasSizeY: this.settings.canvasSize.y,
       isScaled: this.settings.isScaled,
+      exportScaleFactor: this.settings.exportScaleFactor,
       nodeStates,
       edgeWeights,
       arrowWidths,
@@ -140,14 +186,20 @@ export class ScalingService {
       zigzagEndLengths: graph.zigzagEndLengths,
     };
 
+    // Pin the size on the page, so that only the resolution changes
+    this.canvas.style.width = `${width}px`;
+    this.canvas.style.height = `${height}px`;
+
     // Scale canvas
-    this.canvas.width = this.canvas.width * scaleFactor;
-    this.canvas.height = this.canvas.height * scaleFactor;
+    const toPixels = evenDimensions ? roundToEven : (size: number) => size;
+    this.canvas.width = toPixels(width * scaleFactor);
+    this.canvas.height = toPixels(height * scaleFactor);
 
     // Scale settings
     this.settings.canvasSize.x *= scaleFactor;
     this.settings.canvasSize.y *= scaleFactor;
     this.settings.isScaled = true;
+    this.settings.exportScaleFactor = scaleFactor;
 
     // Scale graph elements
     this.scaleGraphElements(graph, scaleFactor);
@@ -170,11 +222,14 @@ export class ScalingService {
     // Restore canvas
     this.canvas.width = state.canvasWidth;
     this.canvas.height = state.canvasHeight;
+    this.canvas.style.width = state.canvasStyleWidth;
+    this.canvas.style.height = state.canvasStyleHeight;
 
     // Restore settings
     this.settings.canvasSize.x = state.canvasSizeX;
     this.settings.canvasSize.y = state.canvasSizeY;
     this.settings.isScaled = state.isScaled;
+    this.settings.exportScaleFactor = state.exportScaleFactor;
 
     // Restore graph elements
     graph.getAllNodes().forEach((node: Node) => {
@@ -188,15 +243,14 @@ export class ScalingService {
     });
 
     graph.getAllEdges().forEach((edge: Edge) => {
-      const key = `${edge.fromId}-${edge.toId}`;
-      const savedWeight = state.edgeWeights.get(key);
+      const savedWeight = state.edgeWeights.get(edge);
       if (savedWeight !== undefined) {
         edge.weight = savedWeight;
       }
     });
 
     graph.getAllArrows().forEach((arrow: Arrow) => {
-      const savedWidth = state.arrowWidths.get(arrow.id);
+      const savedWidth = state.arrowWidths.get(arrow);
       if (savedWidth !== undefined) {
         arrow.width = savedWidth;
       }

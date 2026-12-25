@@ -7,6 +7,7 @@ import { Application } from "../core/Application";
 import { interpolateWithPBC, getBoxSize, GlobalSettings } from "../utils";
 import type { UIFacade } from "./UIFacade";
 import { CanvasFacade } from "./CanvasFacade";
+import { getMovieScaleFactor } from "../services/ScalingService";
 
 /**
  * Facade for movie recording operations
@@ -139,8 +140,6 @@ export class MovieFacade {
       }
       
       // Restore each frame
-      // Note: We need to reconstruct the frames manually since they include ImageData
-      // which cannot be serialized. We'll restore just the graph state.
       data.stopMotion.frames.forEach((frameData: any) => {
         // Convert nodes array back to Map
         const nodesMap = new Map();
@@ -155,12 +154,8 @@ export class MovieFacade {
           });
         });
 
-        // Create a dummy ImageData (will need to be re-captured for actual use)
-        const dummyImageData = new ImageData(1, 1);
-
         // Add frame to recorder's internal state
         (recorder as any).cels.push({
-          imageData: dummyImageData,
           graphState: {
             nodes: nodesMap,
             edges: frameData.graphState.edges,
@@ -174,10 +169,8 @@ export class MovieFacade {
         });
       });
 
-      // Restore recording state
-      if (data.stopMotion.isRecording) {
-        (recorder as any).isRecording = true;
-      }
+      // Restore recording state (also if not recording, since a recording may be running)
+      (recorder as any).isRecording = Boolean(data.stopMotion.isRecording);
       
       const frameCount = data.stopMotion.frames.length;
       console.log(`Restored ${frameCount} stop-motion frames`);
@@ -500,12 +493,9 @@ export class MovieFacade {
    */
   private getStopMotionRecorder(): StopMotionRecorder {
     if (!this.stopMotionRecorder) {
-      const scaleFactor = 2;
-
       this.stopMotionRecorder = new StopMotionRecorder({
         canvas: this.canvas,
         frameDuration: 500, // Default 500ms per frame
-        scaleFactor: scaleFactor,
       });
 
       // Set up graph state provider for interpolation
@@ -553,14 +543,9 @@ export class MovieFacade {
 
       // Set up render callback for interpolation
       // This is called during encoding to render intermediate frames
-      // Store the export scale factor to apply to temporary graphs
-      let exportScaleFactor = 1;
-      (this.stopMotionRecorder as any)._setExportScaleFactor = (factor: number) => {
-        exportScaleFactor = factor;
-      };
-      
       this.stopMotionRecorder.setRenderCallback((tempGraph, extraElements) => {
         const originalGraph = this.container.get<Graph>("graph");
+        const { exportScaleFactor } = this.container.get<GlobalSettings>("settings");
         
         // Set the scaling factor on the temporary graph
         // This ensures interpolated frames are rendered at the same scale as the export
@@ -702,7 +687,6 @@ export class MovieFacade {
     const recorder = this.getStopMotionRecorder();
     const uiFacade = this.container.get<UIFacade>("ui");
     const canvasFacade = this.container.get<CanvasFacade>("canvas");
-    const graph = this.container.get<Graph>("graph");
     const app = this.container.get<Application>("app");
     const settings = this.container.get<GlobalSettings>("settings");
 
@@ -716,44 +700,34 @@ export class MovieFacade {
     );
 
     try {
-      // Use withScaledCanvas to scale everything consistently (same as PNG export)
-      const exportScaleFactor = settings.imageScaleFactor;
+      // Use withScaledCanvas to scale everything consistently, as for the PNG export
       await canvasFacade.withScaledCanvas(
         async () => {
-          app.renderModeInteractive.value = false;
-          
-          // Set the export scale factor for the render callback
-          // This ensures interpolated frames use the correct scaling
-          (recorder as any)._setExportScaleFactor(exportScaleFactor);
+          const blob = await recorder.encode(
+            interpolate,
+            (current: number, total: number) => {
+              uiFacade.updateMovieStatus(
+                `Encoding: ${current}/${total} frames (${Math.round(
+                  (current / total) * 100
+                )}%)`
+              );
+            }
+          );
 
-          try {
-            const blob = await recorder.encode(
-              interpolate,
-              (current: number, total: number) => {
-                uiFacade.updateMovieStatus(
-                  `Encoding: ${current}/${total} frames (${Math.round(
-                    (current / total) * 100
-                  )}%)`
-                );
-              }
-            );
+          // Download the video
+          const finalFilename = filename || "stop-motion-animation.webm";
+          this.downloadBlob(blob, finalFilename);
 
-            // Download the video
-            const finalFilename = filename || "stop-motion-animation.webm";
-            this.downloadBlob(blob, finalFilename);
-
-            uiFacade.updateMovieStatus("Stop-motion movie saved successfully!");
-            setTimeout(() => uiFacade.updateMovieStatus(""), 3000);
-          } finally {
-            app.renderModeInteractive.value = true;
-            // Reset export scale factor
-            (recorder as any)._setExportScaleFactor(1);
-          }
+          uiFacade.updateMovieStatus("Stop-motion movie saved successfully!");
+          setTimeout(() => uiFacade.updateMovieStatus(""), 3000);
         },
-        exportScaleFactor, // Use same scale factor as PNG export
+        getMovieScaleFactor(this.canvas.width, this.canvas.height, settings.movieResolution),
         app,
-        graph,
-        settings
+        // The captured states are rendered, not the current graph. Leave the latter
+        // unscaled, since it may be saved while the video is being encoded.
+        new Graph(),
+        settings,
+        true
       );
     } catch (error) {
       console.error("Error creating stop-motion movie:", error);

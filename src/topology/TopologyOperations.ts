@@ -1,5 +1,6 @@
 import { graph } from "../models";
 import { selection } from "../services/SelectionService";
+import { getBoxSize, interpolateWithPBC } from "../utils";
 
 function mergeNodes(node1: number, node2: number): void {
   if (node1 === node2) {
@@ -16,10 +17,27 @@ function mergeNodes(node1: number, node2: number): void {
       edge.toId = node1;
     }
   });
+  graph.getArrowsInvolvingNode(node2).forEach((arrow) => {
+    if (arrow.fromId === node2) {
+      arrow.fromId = node1;
+    } else {
+      arrow.toId = node1;
+    }
+    if (arrow.fromId === arrow.toId) {
+      graph.deleteArrow(arrow);
+    }
+  });
   const node1N = graph.getNode(node1);
   const node2N = graph.getNode(node2);
-  node1N.coordinates.x = (node1N.coordinates.x + node2N.coordinates.x) / 2;
-  node1N.coordinates.y = (node1N.coordinates.y + node2N.coordinates.y) / 2;
+  // The middle of the edge as drawn, i.e., possibly across the boundary (if PBC are enabled)
+  const center = interpolateWithPBC(
+    node1N.coordinates,
+    node2N.coordinates,
+    0.5,
+    getBoxSize()
+  );
+  node1N.coordinates.x = center.x;
+  node1N.coordinates.y = center.y;
   graph.deleteNode(node2);
 }
 

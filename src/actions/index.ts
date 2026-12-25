@@ -2,6 +2,10 @@
 export type { Action } from "./Action";
 export { ActionManager } from "./ActionManager";
 
+// Generic actions
+export { CompositeAction } from "./CompositeAction";
+export { GraphMutationAction } from "./GraphMutationAction";
+
 // Node actions
 export { NodePropertyUpdateAction } from "./NodePropertyUpdateAction";
 export { MoveNodesAction } from "./MoveNodesAction";

@@ -1,9 +1,16 @@
 import { Container } from "../core/Container";
-import { Graph, Node } from "../models";
-import { ActionManager } from "../actions";
+import { Graph, Node, Point, Vector2d } from "../models";
+import {
+  Action,
+  ActionManager,
+  AddEdgeAction,
+  AddNodeAction,
+  CompositeAction,
+  GraphMutationAction,
+} from "../actions";
 import { SelectionService } from "./SelectionService";
-import { Application } from "../core/Application";
 import { collapseEdgesByColor, removeTwofunctionalNodes } from "../topology";
+import { GlobalSettings, getBoxSize, stepInsideBox } from "../utils";
 import type { UIFacade } from "../facades/UIFacade";
 
 /**
@@ -33,6 +40,7 @@ export class GraphOperationsService {
     const uiFacade = this.container.get<UIFacade>("ui");
 
     const selectedNodes = selection.getItemsOfClass(Node);
+    const actions: Action[] = [];
 
     selectedNodes.forEach((node: Node) => {
       const edges = graph.getEdgesInvolvingNode(node.id);
@@ -68,9 +76,6 @@ export class GraphOperationsService {
 
       let firstDirection = Math.random() < 0.5;
 
-      const AddNodeAction = this.container.get<any>("AddNodeAction");
-      const AddEdgeAction = this.container.get<any>("AddEdgeAction");
-
       for (let i = 0; i < totalChains; i++) {
         firstDirection = !firstDirection;
         const perpDirX = firstDirection ? perpDirX1 : perpDirX2;
@@ -85,16 +90,13 @@ export class GraphOperationsService {
         const finalDirY = perpDirX * sinAngle + perpDirY * cosAngle;
 
         // Calculate position of new node
-        const newNodeX =
-          node.coordinates.x +
-          finalDirX *
-            sideChainLength *
-            (1 - sideChainLengthRandomness * Math.random());
-        const newNodeY =
-          node.coordinates.y +
-          finalDirY *
-            sideChainLength *
-            (1 - sideChainLengthRandomness * Math.random());
+        const distance =
+          sideChainLength * (1 - sideChainLengthRandomness * Math.random());
+        const step = new Vector2d(finalDirX * distance, finalDirY * distance);
+        // Without PBC, side chains that would leave the canvas point inwards instead
+        const { x: newNodeX, y: newNodeY } = GlobalSettings.instance.disablePBC
+          ? stepInsideBox(node.coordinates, step, getBoxSize())
+          : new Point(node.coordinates.x + step.x, node.coordinates.y + step.y);
 
         const newNodeId = nodeCounter.value++;
         const newNode = new Node(
@@ -106,32 +108,39 @@ export class GraphOperationsService {
           node.strokeColor
         );
 
-        actionManager.addAction(
-          new AddNodeAction(newNodeId, { x: newNodeX, y: newNodeY }, uiFacade)
+        actions.push(
+          new AddNodeAction(newNodeId, { x: newNodeX, y: newNodeY }, uiFacade),
+          new AddEdgeAction(node, [newNode], uiFacade)
         );
-        actionManager.addAction(new AddEdgeAction(node, [newNode], uiFacade));
       }
     });
+
+    if (actions.length > 0) {
+      actionManager.addAction(new CompositeAction(actions));
+    }
+  }
+
+  /**
+   * Modify the graph in an undoable way
+   */
+  private mutateGraph(mutate: () => void): void {
+    this.container
+      .get<ActionManager>("actionManager")
+      .addAction(new GraphMutationAction(mutate));
   }
 
   /**
    * Remove bifunctional (2-connected) nodes
    */
   removeBifunctionalNodes(): void {
-    const app = this.container.get<Application>("app");
-
-    removeTwofunctionalNodes();
-    app.render();
+    this.mutateGraph(() => removeTwofunctionalNodes());
   }
 
   /**
    * Merge/collapse edges by color
    */
   mergeEdgesByColor(color: string): void {
-    const app = this.container.get<Application>("app");
-
-    collapseEdgesByColor(color);
-    app.render();
+    this.mutateGraph(() => collapseEdgesByColor(color));
   }
 
   /**
@@ -139,10 +148,7 @@ export class GraphOperationsService {
    */
   removeDuplicateEdges(): void {
     const graph = this.container.get<Graph>("graph");
-    const app = this.container.get<Application>("app");
-
-    graph.removeDuplicateEdges();
-    app.render();
+    this.mutateGraph(() => graph.removeDuplicateEdges());
   }
 
   /**
@@ -150,10 +156,7 @@ export class GraphOperationsService {
    */
   removeSelfEdges(): void {
     const graph = this.container.get<Graph>("graph");
-    const app = this.container.get<Application>("app");
-
-    graph.cleanupEdges();
-    app.render();
+    this.mutateGraph(() => graph.cleanupEdges());
   }
 
   /**
@@ -161,13 +164,10 @@ export class GraphOperationsService {
    */
   clearGraph(): void {
     const graph = this.container.get<Graph>("graph");
-    const selection = this.container.get<SelectionService>("selection");
     const modeFactory = this.container.get<any>("modeFactory");
-    const app = this.container.get<Application>("app");
 
-    graph.clear();
-    selection.clearSelection();
+    this.mutateGraph(() => graph.clear());
     modeFactory.setCurrentMode("vertex");
-    app.render();
+    this.container.get<UIFacade>("ui").setValue("modeSwitch", "vertex");
   }
 }

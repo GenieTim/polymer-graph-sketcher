@@ -6,6 +6,9 @@ import { Application } from "../core/Application";
 import { SVGCanvasRenderingContext2D } from "../rendering/SVGCanvasRenderingContext2D";
 import type { UIFacade } from "../facades/UIFacade";
 import type { CanvasFacade } from "../facades/CanvasFacade";
+import type { MovieFacade } from "../facades/MovieFacade";
+import type { ActionManager } from "../actions";
+import type { SelectionService } from "./SelectionService";
 
 /**
  * Service for file I/O operations
@@ -28,7 +31,7 @@ export class FileService {
     // Get animation data from MovieFacade if available
     let animations = null;
     try {
-      const movieFacade = this.container.get<any>("movieFacade");
+      const movieFacade = this.container.get<MovieFacade>("movie");
       if (movieFacade) {
         animations = movieFacade.getSerializableAnimationData();
       }
@@ -68,12 +71,13 @@ export class FileService {
           const result = StorageService.deserialize(data, graph, settings);
 
           if (result.success) {
+            // The selection and history refer to the replaced graph
+            this.container.get<SelectionService>("selection").clearSelection();
+            this.container.get<ActionManager>("actionManager").clear();
+
             // Update canvas and UI to match imported settings
             canvasFacade.resize(settings.canvasSize.x, settings.canvasSize.y);
-            uiFacade.updateCanvasSizeUI(
-              settings.canvasSize.x,
-              settings.canvasSize.y
-            );
+            uiFacade.updateSettingsUI(settings);
 
             // Update node counter
             const nodeCounter = this.container.get<{ value: number }>(
@@ -81,13 +85,13 @@ export class FileService {
             );
             if (nodeCounter && graph.getNrOfNodes() > 0) {
               const nodeIds = graph.getAllNodeIds();
-              nodeCounter.value = Math.max(...nodeIds) + 1;
+              nodeCounter.value = Math.max(nodeCounter.value, ...nodeIds.map((id) => id + 1));
             }
 
             // Restore animation data if present
             if (result.animations) {
               try {
-                const movieFacade = this.container.get<any>("movieFacade");
+                const movieFacade = this.container.get<MovieFacade>("movie");
                 if (movieFacade) {
                   movieFacade.restoreAnimationData(result.animations, graph);
                   console.log("Animation data restored from file");
@@ -153,10 +157,18 @@ export class FileService {
       settings.canvasSize.y
     );
 
-    // Draw to SVG context
-    app.elementsToDraw.value.forEach((element: any) => {
-      element.draw(svgCtx);
-    });
+    // Draw to SVG context, without selection circles and other temporary elements
+    const originalRenderMode = app.renderModeInteractive.value;
+    app.renderModeInteractive.value = false;
+    try {
+      app.render();
+      app.elementsToDraw.value.forEach((element: any) => {
+        element.draw(svgCtx);
+      });
+    } finally {
+      app.renderModeInteractive.value = originalRenderMode;
+      app.render();
+    }
 
     // Get SVG and download
     const svg: SVGSVGElement = svgCtx.getSVG();

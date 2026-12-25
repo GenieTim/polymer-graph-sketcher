@@ -5,15 +5,19 @@
  * Users can click a button to record each frame, make manual changes, then record
  * the next frame, building up a stop-motion animation.
  * 
- * Supports both direct canvas capture and graph state capture with interpolation.
+ * Only the graph states are captured. They are rendered when encoding the video,
+ * so that the video can have a higher resolution than the canvas on the page.
  */
 
 import { VideoEncoder } from './video-encoder';
 import { Graph } from '../models';
+import type { Drawable } from '../rendering';
 import {
   diffGraphStates,
   applyGraphState,
+  getCommonState,
   interpolateNodePositions,
+  interpolateLineWidths,
   createEdgeAnimationDrawables,
   createArrowAnimationDrawables,
 } from './interpolation';
@@ -28,7 +32,6 @@ export interface GraphState {
 }
 
 export interface StopMotionFrame {
-  imageData: ImageData;
   graphState: GraphState;
   timestamp: number;
   duration: number; // Duration in ms for the transition TO this frame from the previous frame
@@ -38,7 +41,6 @@ export interface StopMotionRecorderOptions {
   canvas: HTMLCanvasElement;
   frameDuration?: number; // Default duration in ms to display each captured frame
   renderCallback?: (graph: Graph, extraElements?: any[]) => void; // Callback to render with a specific graph and extra elements
-  scaleFactor?: number; // Scale factor for high-resolution rendering (default: 2)
 }
 
 /**
@@ -46,7 +48,6 @@ export interface StopMotionRecorderOptions {
  */
 export class StopMotionRecorder {
   public readonly options: StopMotionRecorderOptions;
-  private ctx: CanvasRenderingContext2D;
   private cels: StopMotionFrame[] = [];
   private frameDuration: number;
   private isRecording: boolean = false;
@@ -57,13 +58,6 @@ export class StopMotionRecorder {
     this.options = options;
     this.frameDuration = options.frameDuration || 500; // Default 0.5 seconds per frame
     this.renderCallback = options.renderCallback || null;
-    // scaleFactor is stored in options but not as a member variable since it's used in the render callback
-    
-    const ctx = options.canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Failed to get 2D context from canvas');
-    }
-    this.ctx = ctx;
   }
 
   /**
@@ -97,8 +91,7 @@ export class StopMotionRecorder {
   }
 
   /**
-   * Capture the current canvas state as a frame
-   * Also captures the graph state if a provider is set
+   * Capture the current graph state as a frame
    * 
    * @param customDuration Optional duration (in ms) for the transition TO this frame from the previous frame.
    *                       This controls how long the animation/interpolation will take when transitioning
@@ -113,27 +106,10 @@ export class StopMotionRecorder {
       throw new Error('Not currently recording. Call start() first.');
     }
 
-    // Capture the current canvas as ImageData
-    const sourceImageData = this.ctx.getImageData(
-      0,
-      0,
-      this.options.canvas.width,
-      this.options.canvas.height
-    );
-
-    // Create a new ImageData object with a copy of the data
-    // This is critical because ImageData can share underlying buffers
-    const imageData = new ImageData(
-      new Uint8ClampedArray(sourceImageData.data),
-      sourceImageData.width,
-      sourceImageData.height
-    );
-
     // Capture graph state if provider is set
     const graphState = this.graphStateProvider ? this.graphStateProvider() : this.getEmptyGraphState();
 
     this.cels.push({
-      imageData,
       graphState,
       timestamp: Date.now(),
       duration: customDuration !== undefined ? customDuration : this.frameDuration,
@@ -219,10 +195,35 @@ export class StopMotionRecorder {
   }
 
   /**
+   * Render a graph state with the full application rendering (background, border, etc.)
+   *
+   * @param ctx The context to render to
+   * @param state The state to render
+   * @param prepare Optional modification of the temporary graph, returning additional drawables
+   */
+  private renderState(
+    ctx: CanvasRenderingContext2D,
+    state: GraphState,
+    prepare?: (graph: Graph) => Drawable[]
+  ): void {
+    if (!this.renderCallback) {
+      throw new Error('Render callback not set. Call setRenderCallback() before encoding.');
+    }
+
+    const tempGraph = new Graph();
+    applyGraphState(tempGraph, state);
+    const extraDrawables = prepare ? prepare(tempGraph) : [];
+
+    // Render to the main canvas, then copy to the video
+    this.renderCallback(tempGraph, extraDrawables);
+    ctx.drawImage(this.options.canvas, 0, 0);
+  }
+
+  /**
    * Generate interpolated frames between captured frames
    * 
    * This method creates smooth transitions by:
-   * 1. Interpolating node positions between keyframes
+   * 1. Interpolating node positions and line widths between keyframes
    * 2. Showing edges/arrows that appear as growing partial lines
    * 3. Showing edges/arrows that disappear as shrinking partial lines
    * 4. Rendering with full application rendering pipeline (background, border, etc.)
@@ -235,13 +236,6 @@ export class StopMotionRecorder {
   ): Array<{ render: (ctx: CanvasRenderingContext2D) => void; durationMs: number }> {
     const frameDurationMs = 1000 / fps;
     const videoFrames: Array<{ render: (ctx: CanvasRenderingContext2D) => void; durationMs: number }> = [];
-
-    if (!this.renderCallback) {
-      throw new Error('Render callback not set. Call setRenderCallback() before using interpolation.');
-    }
-
-    // Create a temporary graph for rendering interpolated states
-    // Note: zigzag properties will be set from graphState for each frame during rendering
 
     // Iterate through pairs of captured frames
     for (let i = 0; i < this.cels.length - 1; i++) {
@@ -259,126 +253,43 @@ export class StopMotionRecorder {
       // Calculate the diff once for this transition
       const diff = diffGraphStates(startFrame.graphState, endFrame.graphState);
 
+      // The elements that are neither appearing nor disappearing, starting at the start frame.
+      // The others are drawn as partial lines instead.
+      const commonState = getCommonState(startFrame.graphState, diff);
+
       // Generate intermediate frames
       for (let j = 0; j < numIntermediateFrames; j++) {
         const progress = j / numIntermediateFrames;
 
-        // Create a render function that captures the current progress and states
-        const render = (ctx: CanvasRenderingContext2D) => {
-          // Create a new temporary graph for this frame
-          const tempGraph = new Graph();
-          
-          // Set zigzag properties from the captured state
-          if (startFrame.graphState.zigzagSpacing !== undefined) {
-            tempGraph.zigzagSpacing = startFrame.graphState.zigzagSpacing;
-          }
-          if (startFrame.graphState.zigzagLength !== undefined) {
-            tempGraph.zigzagLength = startFrame.graphState.zigzagLength;
-          }
-          if (startFrame.graphState.zigzagEndLengths !== undefined) {
-            tempGraph.zigzagEndLengths = startFrame.graphState.zigzagEndLengths;
-          }
-          
-          // Create a hybrid state that:
-          // - Has nodes from start frame (will be interpolated)
-          // - Only has edges/arrows that exist in BOTH frames (common elements)
-          const hybridState: GraphState = {
-            nodes: startFrame.graphState.nodes,
-            edges: startFrame.graphState.edges.filter(edge => {
-              // Only include edges that are NOT being added or removed
-              const edgeKey = (fromId: number, toId: number, color: string) => 
-                `${Math.min(fromId, toId)}-${Math.max(fromId, toId)}-${color}`;
-              const key = edgeKey(edge.fromId, edge.toId, edge.color);
-              
-              const isAdded = diff.addedEdges.some(e => 
-                edgeKey(e.fromId, e.toId, e.color) === key
-              );
-              const isRemoved = diff.removedEdges.some(e => 
-                edgeKey(e.fromId, e.toId, e.color) === key
-              );
-              
-              return !isAdded && !isRemoved;
-            }),
-            arrows: startFrame.graphState.arrows.filter(arrow => {
-              // Only include arrows that are NOT being added or removed
-              const arrowKey = (fromId: number, toId: number, color: string) => 
-                `${fromId}-${toId}-${color}`;
-              const key = arrowKey(arrow.fromId, arrow.toId, arrow.color);
-              
-              const isAdded = diff.addedArrows.some(a => 
-                arrowKey(a.fromId, a.toId, a.color) === key
-              );
-              const isRemoved = diff.removedArrows.some(a => 
-                arrowKey(a.fromId, a.toId, a.color) === key
-              );
-              
-              return !isAdded && !isRemoved;
-            }),
-          };
-
-          // Apply the hybrid state
-          applyGraphState(tempGraph, hybridState);
-
-          // Interpolate node positions with multi-frame context for higher-order interpolation
-          interpolateNodePositions(
-            tempGraph,
-            prevFrame ? prevFrame.graphState : null,
-            startFrame.graphState,
-            endFrame.graphState,
-            nextFrame ? nextFrame.graphState : null,
-            progress,
-            diff.commonNodes
-          );
-
-          // Get edge and arrow animation drawables for appearing/disappearing elements
-          const edgeDrawables = createEdgeAnimationDrawables(tempGraph, diff, progress);
-          const arrowDrawables = createArrowAnimationDrawables(tempGraph, diff, progress);
-
-          // Combine extra drawables
-          const extraDrawables = [...edgeDrawables, ...arrowDrawables];
-
-          // Use the render callback to render everything to the main canvas (background, graph, border, etc.)
-          this.renderCallback!(tempGraph, extraDrawables);
-          
-          // Now copy from the main canvas to the video encoder's context
-          ctx.drawImage(this.options.canvas, 0, 0);
-        };
-
         videoFrames.push({
-          render,
+          render: (ctx) => this.renderState(ctx, commonState, (tempGraph) => {
+            // Interpolate node positions with multi-frame context for higher-order interpolation
+            interpolateNodePositions(
+              tempGraph,
+              prevFrame ? prevFrame.graphState : null,
+              startFrame.graphState,
+              endFrame.graphState,
+              nextFrame ? nextFrame.graphState : null,
+              progress,
+              diff.commonNodes
+            );
+            interpolateLineWidths(tempGraph, diff, progress);
+
+            // Edges and arrows that are appearing or disappearing
+            return [
+              ...createEdgeAnimationDrawables(tempGraph, diff, progress),
+              ...createArrowAnimationDrawables(tempGraph, diff, progress),
+            ];
+          }),
           durationMs: frameDurationMs,
         });
       }
     }
 
     // Add the final frame (hold on the last captured frame)
-    // Render it the same way as interpolated frames for consistent styling
     const lastFrame = this.cels[this.cels.length - 1];
     videoFrames.push({
-      render: (ctx: CanvasRenderingContext2D) => {
-        // Create a new temporary graph for the final frame
-        const tempGraph = new Graph();
-        
-        // Set zigzag properties from the captured state
-        if (lastFrame.graphState.zigzagSpacing !== undefined) {
-          tempGraph.zigzagSpacing = lastFrame.graphState.zigzagSpacing;
-        }
-        if (lastFrame.graphState.zigzagLength !== undefined) {
-          tempGraph.zigzagLength = lastFrame.graphState.zigzagLength;
-        }
-        if (lastFrame.graphState.zigzagEndLengths !== undefined) {
-          tempGraph.zigzagEndLengths = lastFrame.graphState.zigzagEndLengths;
-        }
-        
-        // Apply the final graph state
-        applyGraphState(tempGraph, lastFrame.graphState);
-        
-        // Render using the same callback for consistency
-        this.renderCallback!(tempGraph, []);
-        
-        // Copy from the main canvas to the video encoder's context
-        ctx.drawImage(this.options.canvas, 0, 0);
-      },
+      render: (ctx) => this.renderState(ctx, lastFrame.graphState),
       durationMs: lastFrame.duration,
     });
 
@@ -407,7 +318,11 @@ export class StopMotionRecorder {
       width: this.options.canvas.width,
       height: this.options.canvas.height,
       fps: fps,
-      videoBitsPerSecond: 5000000,
+      // Roughly 0.1 bit per pixel, which is plenty for line art
+      videoBitsPerSecond: Math.min(
+        100_000_000,
+        Math.max(5_000_000, this.options.canvas.width * this.options.canvas.height * fps * 0.1)
+      ),
     });
 
     let videoFrames;
@@ -416,20 +331,9 @@ export class StopMotionRecorder {
       // Generate interpolated frames at fps
       videoFrames = this.generateInterpolatedFrames(fps);
     } else {
-      // Convert frames to render functions (no interpolation)
+      // Show each captured frame as it is
       videoFrames = this.cels.map((frame) => ({
-        render: (ctx: CanvasRenderingContext2D) => {
-          // Create a temporary canvas to draw the ImageData
-          const tempCanvas = document.createElement('canvas');
-          tempCanvas.width = frame.imageData.width;
-          tempCanvas.height = frame.imageData.height;
-          const tempCtx = tempCanvas.getContext('2d');
-          
-          if (tempCtx) {
-            tempCtx.putImageData(frame.imageData, 0, 0);
-            ctx.drawImage(tempCanvas, 0, 0);
-          }
-        },
+        render: (ctx: CanvasRenderingContext2D) => this.renderState(ctx, frame.graphState),
         durationMs: frame.duration,
       }));
     }

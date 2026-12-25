@@ -1,8 +1,15 @@
 import { Container } from "../core/Container";
-import { Point } from "../models";
+import { Point, Vector2d } from "../models";
 import { GlobalSettings } from "../utils/GlobalSettings";
+import {
+  getBoxSize,
+  limitDisplacementToBox,
+} from "../utils/PeriodicBoundaryConditions";
 import { Node } from "../models";
 import { MoveNodesAction } from "../actions";
+
+/** How far the mouse must move, in pixels, for a click to become a drag */
+const DRAG_THRESHOLD = 3;
 
 /**
  * Controller for canvas-related events
@@ -15,6 +22,8 @@ export class CanvasController {
   private draggedNodes: Node[] = [];
   private originalNodePositions: Point[] = [];
   private isDraggingNode = false;
+  /** Whether the mouse moved far enough since it was pressed to not be a click anymore */
+  private hasDragged = false;
 
   constructor(container: Container) {
     this.container = container;
@@ -35,7 +44,9 @@ export class CanvasController {
    * Handle canvas click events
    */
   private handleClick(event: MouseEvent): void {
-    if (this.dragStart) {
+    // The browser also fires a click at the end of a drag
+    if (this.hasDragged || GlobalSettings.instance.isScaled) {
+      this.hasDragged = false;
       return;
     }
 
@@ -58,6 +69,15 @@ export class CanvasController {
    * Handle mouse down events
    */
   private handleMouseDown(event: MouseEvent): void {
+    this.hasDragged = false;
+    if (
+      event.target !== this.canvas ||
+      event.button !== 0 ||
+      GlobalSettings.instance.isScaled // an export is running
+    ) {
+      return;
+    }
+
     this.dragStart = { x: event.clientX, y: event.clientY };
 
     const modeFactory = this.container.get<any>("modeFactory");
@@ -107,6 +127,23 @@ export class CanvasController {
    * Handle mouse move events (for dragging)
    */
   private handleMouseMove(event: MouseEvent): void {
+    if (GlobalSettings.instance.isScaled) {
+      return;
+    }
+
+    if (
+      this.dragStart &&
+      !this.hasDragged &&
+      Math.hypot(
+        event.clientX - this.dragStart.x,
+        event.clientY - this.dragStart.y
+      ) > DRAG_THRESHOLD
+    ) {
+      const mode = this.container.get<any>("modeFactory").getCurrentMode();
+      this.hasDragged =
+        this.draggedNodes.length > 0 || Boolean(mode && mode.onMouseDown);
+    }
+
     const modeFactory = this.container.get<any>("modeFactory");
     const currentMode = modeFactory.getCurrentMode();
     const app = this.container.get<any>("app");
@@ -124,12 +161,35 @@ export class CanvasController {
     }
 
     // If we're dragging a node, handle it regardless of mode
-    if (this.isDraggingNode) {
+    if (this.isDraggingNode && this.hasDragged) {
       const dx = event.clientX - this.dragStart.x;
       const dy = event.clientY - this.dragStart.y;
 
       const selection = this.container.get<any>("selection");
       const settings = GlobalSettings.instance;
+
+      if (settings.disablePBC) {
+        // Stop the selection as a whole at the edges of the canvas
+        const nodes: Node[] = selection.getItemsOfClass(Node);
+        const displacement = limitDisplacementToBox(
+          nodes.map((node) => node.coordinates),
+          new Vector2d(dx, dy),
+          getBoxSize()
+        );
+        nodes.forEach((node) => {
+          node.coordinates.x += displacement.x;
+          node.coordinates.y += displacement.y;
+        });
+
+        // Only count the distance moved, so that the nodes stay below the mouse
+        // when it returns from beyond the edge
+        this.dragStart = {
+          x: this.dragStart.x + displacement.x,
+          y: this.dragStart.y + displacement.y,
+        };
+        app.render();
+        return;
+      }
 
       selection.getItemsOfClass(Node).forEach((node: Node) => {
         node.coordinates.x += dx;

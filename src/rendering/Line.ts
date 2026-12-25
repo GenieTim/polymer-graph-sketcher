@@ -125,7 +125,41 @@ export class Line implements Drawable {
     ctx.stroke();
   }
 
-  drawZigZagged(ctx: CanvasRenderingContext2D) {
+  /**
+   * Get the corners of the zig zag line, in coordinates along (x) and
+   * perpendicular to (y) the line. x never decreases.
+   */
+  protected getZigZagPoints(): Point[] {
+    const start = this.straightLengthWhenZigZag;
+    const end = this.lineLength - this.straightLengthWhenZigZag;
+    if (end <= start) {
+      // Too short to zig zag
+      return [new Point(0, 0), new Point(this.lineLength, 0)];
+    }
+
+    const points = [new Point(0, 0), new Point(start, 0)];
+    // Leave at least the usual distance between a tooth and the center line before the end:
+    // a tooth closer to it, or even beyond, gives a sharp corner that is drawn as a long spike
+    const lastTooth = end - this.zigzagSpacing / 2;
+    for (let n = 1; n * this.zigzagSpacing <= lastTooth; n++) {
+      // Each and other time up and down
+      const y = n % 2 == 1 ? -this.oneZigZagLength : this.oneZigZagLength;
+      points.push(new Point(n * this.zigzagSpacing, y));
+    }
+    // Back to the center vertically, and draw the last bit straight
+    points.push(new Point(end, 0), new Point(this.lineLength, 0));
+    return points;
+  }
+
+  /**
+   * Create the path of the zig zag line
+   *
+   * @param length - How much of the line to draw, measured along the straight line
+   */
+  protected drawZigZagged(
+    ctx: CanvasRenderingContext2D,
+    length: number = this.lineLength
+  ) {
     // Save the current drawing state
     ctx.save();
 
@@ -138,26 +172,19 @@ export class Line implements Drawable {
     // Rotate the canvas so we can treat it like straight
     ctx.rotate(this.lineRadians);
 
-    // Begin from 0, 0 (ie this.from.x, this.from.y)
-    ctx.moveTo(0, 0);
-    ctx.lineTo(this.straightLengthWhenZigZag, 0);
-    let zx = this.straightLengthWhenZigZag;
-    // Create zig zag lines
-    for (let n = 0; zx < this.lineLength - this.straightLengthWhenZigZag; n++) {
-      // The new zig zag x position
-      zx = (n + 1) * this.zigzagSpacing;
-
-      // The new zig zag y position - each and other time up and down
-      const zy = n % 2 == 0 ? -this.oneZigZagLength : this.oneZigZagLength;
-
-      // Draw the an actual line of the zig zag line
-      ctx.lineTo(zx, zy);
+    const points = this.getZigZagPoints();
+    ctx.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length; i++) {
+      const previous = points[i - 1];
+      const point = points[i];
+      if (point.x > length) {
+        // The line ends within this segment
+        const fraction = (length - previous.x) / (point.x - previous.x);
+        ctx.lineTo(length, previous.y + (point.y - previous.y) * fraction);
+        break;
+      }
+      ctx.lineTo(point.x, point.y);
     }
-    // Back to the center vertically
-    ctx.lineTo(this.lineLength - this.straightLengthWhenZigZag, 0);
-
-    // Draw the last bit straight
-    ctx.lineTo(this.lineLength, 0);
 
     // Restore the previous drawing state
     ctx.restore();

@@ -1,5 +1,6 @@
 import { Container } from "../core/Container";
 import {
+  GraphMutationAction,
   NodePropertyUpdateAction,
   SelectNodesAction,
   Action,
@@ -10,11 +11,12 @@ import {
   InvertSelectionAction,
   SelectAllNodesAction,
 } from "../actions";
-import { Edge, Graph, Node } from "../models";
+import { Graph, Node } from "../models";
 import { Colour } from "../utils/Colour";
 import { SelectionService, GraphOperationsService, FileService } from "../services";
 import { Application } from "../core/Application";
-import { GlobalSettings } from "../utils";
+import { GlobalSettings, InterpolationMode } from "../utils";
+import { parseMovieResolution } from "../utils/GlobalSettings";
 import { CanvasFacade } from "../facades/CanvasFacade";
 import type { UIFacade } from "../facades/UIFacade";
 import type { MovieFacade } from "../facades/MovieFacade";
@@ -75,8 +77,8 @@ export class UIController {
     this.attachEdgePropertyListeners();
     this.attachArrowPropertyListeners();
     this.attachCanvasPropertyListeners();
+    this.attachMovieSettingListeners();
     this.attachButtonListeners();
-    this.attachRedrawListeners();
   }
 
   /**
@@ -88,7 +90,7 @@ export class UIController {
     ) as HTMLSelectElement;
     if (!modeSwitch) return;
 
-    modeSwitch.addEventListener("click", () => {
+    modeSwitch.addEventListener("change", () => {
       const modeFactory =
         this.container.get<InteractionModeFactory>("modeFactory");
       modeFactory.setCurrentMode(modeSwitch.value);
@@ -158,39 +160,43 @@ export class UIController {
   }
 
   /**
+   * Set a property of items such as edges or arrows, in an undoable way
+   */
+  private updateProperty<T extends object, K extends keyof T>(
+    items: T[],
+    property: K,
+    value: T[K]
+  ): void {
+    if (items.length === 0) return;
+    this.container.get<ActionManager>("actionManager").addAction(
+      new GraphMutationAction(() => {
+        items.forEach((item) => {
+          item[property] = value;
+        });
+      })
+    );
+  }
+
+  private getSelectedNodeIds(): number[] {
+    return this.container
+      .get<SelectionService>("selection")
+      .getItemsOfClass(Node)
+      .map((node: Node) => node.id);
+  }
+
+  /**
    * Attach edge property change listeners
    */
   private attachEdgePropertyListeners(): void {
     const graph = this.container.get<Graph>("graph");
-    const selection = this.container.get<SelectionService>("selection");
-    const app = this.container.get<Application>("app");
+    const getEdges = () =>
+      graph.getEdgesWithBothEndsInNodes(this.getSelectedNodeIds());
 
-    // Helper to update edge properties
-    const updateEdgeProperty = (
-      propertyName: keyof Edge,
-      getValue: (value: string) => any
-    ) => {
-      return (element: HTMLInputElement) => {
-        const selectedNodeIds = selection
-          .getItemsOfClass(Node)
-          .map((node: Node) => node.id);
-        graph
-          .getEdgesWithBothEndsInNodes(selectedNodeIds)
-          .forEach((edge: Edge) => {
-            // cast to any for dynamic assignment while keeping propertyName strongly typed
-            (edge as any)[propertyName] = getValue(element.value);
-          });
-        app.render();
-      };
-    };
-
-    this.attachInputChange(
-      "edgeColor",
-      updateEdgeProperty("color", (v) => v)
+    this.attachInputChange("edgeColor", (element) =>
+      this.updateProperty(getEdges(), "color", element.value)
     );
-    this.attachInputChange(
-      "lineWidth",
-      updateEdgeProperty("weight", parseFloat)
+    this.attachInputChange("lineWidth", (element) =>
+      this.updateProperty(getEdges(), "weight", parseFloat(element.value))
     );
   }
 
@@ -199,42 +205,20 @@ export class UIController {
    */
   private attachArrowPropertyListeners(): void {
     const graph = this.container.get<Graph>("graph");
-    const selection = this.container.get<SelectionService>("selection");
-    const app = this.container.get<Application>("app");
+    const getArrows = () =>
+      graph.getArrowsWithBothEndsInNodes(this.getSelectedNodeIds());
 
-    // Helper to update arrow properties
-    const updateArrowProperty = (
-      propertyName: string,
-      getValue: (element: HTMLInputElement) => any
-    ) => {
-      return (element: HTMLInputElement) => {
-        const selectedNodeIds = selection
-          .getItemsOfClass(Node)
-          .map((node: Node) => node.id);
-        graph
-          .getArrowsWithBothEndsInNodes(selectedNodeIds)
-          .forEach((arrow: any) => {
-            arrow[propertyName] = getValue(element);
-          });
-        app.render();
-      };
-    };
-
-    this.attachInputChange(
-      "arrowColor",
-      updateArrowProperty("color", (el) => el.value)
+    this.attachInputChange("arrowColor", (element) =>
+      this.updateProperty(getArrows(), "color", element.value)
     );
-    this.attachInputChange(
-      "arrowWidth",
-      updateArrowProperty("width", (el) => parseFloat(el.value))
+    this.attachInputChange("arrowWidth", (element) =>
+      this.updateProperty(getArrows(), "width", parseFloat(element.value))
     );
-    this.attachInputChange(
-      "arrowHeadAtStart",
-      updateArrowProperty("headAtStart", (el) => el.checked)
+    this.attachInputChange("arrowHeadAtStart", (element) =>
+      this.updateProperty(getArrows(), "headAtStart", element.checked)
     );
-    this.attachInputChange(
-      "arrowHeadAtEnd",
-      updateArrowProperty("headAtEnd", (el) => el.checked)
+    this.attachInputChange("arrowHeadAtEnd", (element) =>
+      this.updateProperty(getArrows(), "headAtEnd", element.checked)
     );
   }
 
@@ -247,52 +231,63 @@ export class UIController {
     const canvasFacade = this.container.get<CanvasFacade>("canvas");
     const app = this.container.get<Application>("app");
     const graph = this.container.get<Graph>("graph");
-    const container = this.container;
+    const uiFacade = this.container.get<UIFacade>("ui");
 
     // Helper to create canvas dimension change action
-    const createDimensionChangeAction = (
-      dimension: "x" | "y",
-      value: number
-    ): Action => {
-      const styleProperty = dimension === "x" ? "width" : "height";
-      const previousValue = settings.canvasSize[dimension];
+    const createResizeAction = (width: number, height: number): Action => {
+      const previous = { x: settings.canvasSize.x, y: settings.canvasSize.y };
+      const resizeElements = uiFacade.getInputChecked("resizeElements");
+      const graphAction = new GraphMutationAction(() =>
+        canvasFacade.resizeWithGraphScaling(width, height, resizeElements, graph)
+      );
 
-      const setDimension = (newValue: number): void => {
-        const canvasParent = document.getElementById(
-          "canvas-parent"
-        ) as HTMLElement;
-        canvasParent.style[styleProperty] = newValue + "px";
-        settings.canvasSize[dimension] = newValue;
-        const uiFacade = container.get<any>("ui");
-        const resizeElements = uiFacade.getInputChecked("resizeElements");
-        const scalingFactors = canvasFacade.resizeWithGraphScaling(
-          settings.canvasSize.x,
-          settings.canvasSize.y,
-          resizeElements,
-          graph
-        );
-        app.render({ x: scalingFactors.xScaling, y: scalingFactors.yScaling });
-        document.getElementById(
-          "canvas-size"
-        )!.textContent = `Canvas size: ${settings.canvasSize.x}x${settings.canvasSize.y}`;
+      const setSize = (size: { x: number; y: number }): void => {
+        settings.canvasSize.x = size.x;
+        settings.canvasSize.y = size.y;
+        canvasFacade.resize(size.x, size.y);
+        uiFacade.updateCanvasSizeUI(size.x, size.y);
       };
 
       return {
-        do: () => setDimension(value),
-        undo: () => setDimension(previousValue),
+        do: () => {
+          graphAction.do();
+          setSize({ x: width, y: height });
+        },
+        undo: () => {
+          graphAction.undo();
+          setSize(previous);
+        },
       };
     };
 
-    // Canvas width
-    this.attachInputChange("canvasWidth", (element) => {
-      const val = parseFloat(element.value);
-      actionManager.addAction(createDimensionChangeAction("x", val));
-    });
+    // Canvas width & height
+    const attachDimension = (inputId: string, dimension: "x" | "y") => {
+      this.attachInputChange(inputId, (element) => {
+        const value = Math.round(parseFloat(element.value));
+        const { x, y } = settings.canvasSize;
+        if (!(value >= 1)) {
+          // Ignore invalid input
+          uiFacade.updateCanvasSizeUI(x, y);
+          return;
+        }
+        actionManager.addAction(
+          dimension === "x"
+            ? createResizeAction(value, y)
+            : createResizeAction(x, value)
+        );
+      });
+    };
+    attachDimension("canvasWidth", "x");
+    attachDimension("canvasHeight", "y");
 
-    // Canvas height
-    this.attachInputChange("canvasHeight", (element) => {
-      const val = parseFloat(element.value);
-      actionManager.addAction(createDimensionChangeAction("y", val));
+    // Colors
+    this.attachInputChange("backgroundColor", (element) => {
+      settings.backgroundColor = element.value;
+      app.render();
+    });
+    this.attachInputChange("borderColor", (element) => {
+      settings.borderColor = element.value;
+      app.render();
     });
 
     // Disable PBC
@@ -300,6 +295,25 @@ export class UIController {
       settings.disablePBC = (element as HTMLInputElement).checked;
       app.render();
     });
+  }
+
+  /**
+   * Attach movie setting change listeners
+   */
+  private attachMovieSettingListeners(): void {
+    const settings = this.container.get<GlobalSettings>("settings");
+    const uiFacade = this.container.get<UIFacade>("ui");
+
+    this.attachInputChange("movieResolution", (element) => {
+      settings.movieResolution = parseMovieResolution(element.value);
+    });
+    this.attachInputChange("interpolationMode", (element) => {
+      settings.interpolationMode = element.value as InterpolationMode;
+    });
+    this.attachInputChange("stopMotionInterpolate", () =>
+      uiFacade.updateInterpolationModeAvailability()
+    );
+    uiFacade.updateInterpolationModeAvailability();
   }
 
   /**
@@ -375,18 +389,18 @@ export class UIController {
     });
 
     // Simulation buttons
-    const graph = this.container.get<Graph>("graph");
-    const app = this.container.get<Application>("app");
-
     this.attachButtonClick("forceBalanceStep", () => {
       const simulations = this.container.get<any>("simulations");
       const uiFacade = this.container.get<UIFacade>("ui");
       const nSteps = uiFacade.getInputValueAsNumber("nForceBalanceSteps") || 1;
 
-      for (let i = 0; i < nSteps; i++) {
-        simulations.doForceBalanceStep(graph);
-      }
-      app.render();
+      actionManager.addAction(
+        new GraphMutationAction(() => {
+          for (let i = 0; i < nSteps; i++) {
+            simulations.doForceBalanceStep();
+          }
+        })
+      );
     });
 
     this.attachButtonClick("positionEquilibrationStep", () => {
@@ -395,10 +409,13 @@ export class UIController {
       const nSteps =
         uiFacade.getInputValueAsNumber("nPositionEquilibrationSteps") || 1;
 
-      for (let i = 0; i < nSteps; i++) {
-        simulations.doPositionEquilibrationStep(graph);
-      }
-      app.render();
+      actionManager.addAction(
+        new GraphMutationAction(() => {
+          for (let i = 0; i < nSteps; i++) {
+            simulations.doPositionEquilibrationStep();
+          }
+        })
+      );
     });
 
     // Topology buttons
@@ -414,24 +431,6 @@ export class UIController {
   }
 
   /**
-   * Attach listeners for elements that trigger redraws
-   */
-  private attachRedrawListeners(): void {
-    const app = this.container.get<Application>("app");
-    const redrawElements = document.getElementsByClassName("redraw-onchange");
-
-    Array.from(redrawElements).forEach((element) => {
-      if (element instanceof HTMLInputElement) {
-        element.addEventListener("change", () => {
-          app.render();
-        });
-      }
-    });
-  }
-
-
-
-  /**
    * Import a graph from a JSON file
    */
   private importGraph(): void {
@@ -439,6 +438,7 @@ export class UIController {
     const file = fileInput.files?.[0];
     
     if (!file) return;
+    fileInput.value = ""; // allow importing the same file again
 
     const fileService = this.container.get<FileService>("fileService");
     fileService.importGraph(file);
@@ -468,101 +468,16 @@ export class UIController {
    * Generate side chains on selected nodes
    */
   private generateSideChains(): void {
-    const selection = this.container.get<SelectionService>("selection");
-    const graph = this.container.get<Graph>("graph");
-    const actionManager = this.container.get<ActionManager>("actionManager");
-    const nodeCounter = this.container.get<{ value: number }>("nodeCounter");
     const uiFacade = this.container.get<UIFacade>("ui");
 
-    const sideChainLength =
-      uiFacade.getInputValueAsNumber("sideChainLength") || 37.5;
-    const sideChainProbability =
-      uiFacade.getInputValueAsNumber("sideChainProb") || 2;
-    const sideChainLengthRandomness =
-      uiFacade.getInputValueAsNumber("sideChainLengthRandomness") || 0;
-    const sideChainAngleRandomness =
-      uiFacade.getInputValueAsNumber("sideChainAngleRandomness") || 0;
-
-    const selectedNodes = selection.getItemsOfClass(Node);
-
-    selectedNodes.forEach((node: Node) => {
-      const edges = graph.getEdgesInvolvingNode(node.id);
-      if (edges.length !== 2) {
-        return;
-      }
-
-      const connectedNode1 = graph.getNode(edges[0].getOtherNodeId(node.id));
-      const connectedNode2 = graph.getNode(edges[1].getOtherNodeId(node.id));
-
-      if (!connectedNode1 || !connectedNode2) {
-        return;
-      }
-
-      // Calculate the direction vector of the main chain
-      const dirX = connectedNode2.coordinates.x - connectedNode1.coordinates.x;
-      const dirY = connectedNode2.coordinates.y - connectedNode1.coordinates.y;
-      const length = Math.sqrt(dirX * dirX + dirY * dirY);
-      const normalizedDirX = dirX / length;
-      const normalizedDirY = dirY / length;
-
-      // Calculate perpendicular vectors
-      const perpDirX1 = -normalizedDirY;
-      const perpDirY1 = normalizedDirX;
-      const perpDirX2 = normalizedDirY;
-      const perpDirY2 = -normalizedDirX;
-
-      // Determine number of side chains
-      const numSideChains = Math.floor(sideChainProbability);
-      const remainingProb = sideChainProbability - numSideChains;
-      const totalChains =
-        numSideChains + (Math.random() < remainingProb ? 1 : 0);
-
-      let firstDirection = Math.random() < 0.5;
-
-      const AddNodeAction = this.container.get<any>("AddNodeAction");
-      const AddEdgeAction = this.container.get<any>("AddEdgeAction");
-
-      for (let i = 0; i < totalChains; i++) {
-        firstDirection = !firstDirection;
-        const perpDirX = firstDirection ? perpDirX1 : perpDirX2;
-        const perpDirY = firstDirection ? perpDirY1 : perpDirY2;
-
-        // Add random angle variation
-        const angleVariation = Math.PI * sideChainAngleRandomness;
-        const randomAngle = (Math.random() * 2 - 1) * angleVariation;
-        const cosAngle = Math.cos(randomAngle);
-        const sinAngle = Math.sin(randomAngle);
-        const finalDirX = perpDirX * cosAngle - perpDirY * sinAngle;
-        const finalDirY = perpDirX * sinAngle + perpDirY * cosAngle;
-
-        // Calculate position of new node
-        const newNodeX =
-          node.coordinates.x +
-          finalDirX *
-            sideChainLength *
-            (1 - sideChainLengthRandomness * Math.random());
-        const newNodeY =
-          node.coordinates.y +
-          finalDirY *
-            sideChainLength *
-            (1 - sideChainLengthRandomness * Math.random());
-
-        const newNodeId = nodeCounter.value++;
-        const newNode = new Node(
-          newNodeId,
-          { x: newNodeX, y: newNodeY },
-          node.radius,
-          node.strokeWidth,
-          node.fillColor,
-          node.strokeColor
-        );
-
-        actionManager.addAction(
-          new AddNodeAction(newNodeId, { x: newNodeX, y: newNodeY }, uiFacade)
-        );
-        actionManager.addAction(new AddEdgeAction(node, [newNode], uiFacade));
-      }
-    });
+    this.container
+      .get<GraphOperationsService>("graphOperations")
+      .generateSideChains(
+        uiFacade.getInputValueAsNumber("sideChainLength") || 37.5,
+        uiFacade.getInputValueAsNumber("sideChainProb"),
+        uiFacade.getInputValueAsNumber("sideChainLengthRandomness"),
+        uiFacade.getInputValueAsNumber("sideChainAngleRandomness")
+      );
   }
 
   /**
@@ -571,6 +486,14 @@ export class UIController {
   private startStopMotionRecording(): void {
     const movieFacade = this.container.get<MovieFacade>("movie");
     const uiFacade = this.container.get<UIFacade>("ui");
+
+    const existingFrames = movieFacade.getStopMotionFrameCount();
+    if (
+      existingFrames > 0 &&
+      !confirm(`Starting a new recording discards the ${existingFrames} frames captured before. Continue?`)
+    ) {
+      return;
+    }
 
     movieFacade.startStopMotionRecording();
 
@@ -677,11 +600,15 @@ export class UIController {
       return;
     }
 
- 
+    // The canvas is in use while encoding: prevent changes to it
+    const controls = document.getElementById("controls");
+    controls?.setAttribute("inert", "");
     try {
       await movieFacade.createStopMotionMovie(uiFacade.getInputChecked("stopMotionInterpolate"));
     } catch (error) {
       alert(`Error creating movie: ${error}`);
+    } finally {
+      controls?.removeAttribute("inert");
     }
   }
 

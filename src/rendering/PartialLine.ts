@@ -97,60 +97,12 @@ export class PartialLine extends Line {
     ctx.strokeStyle = this.color;
 
     if (this.zigZagged) {
-      this.drawPartialZigZagged(ctx, partialTo);
+      this.drawZigZagged(ctx, this.lineLength * this.progress);
     } else {
       ctx.beginPath();
       ctx.moveTo(this.from.x, this.from.y);
       ctx.lineTo(partialTo.x, partialTo.y);
-      ctx.stroke();
     }
-  }
-
-  private drawPartialZigZagged(ctx: CanvasRenderingContext2D, _partialTo: Point) {
-    const partialLength = this.lineLength * this.progress;
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.translate(this.from.x, this.from.y);
-    ctx.rotate(this.lineRadians);
-    ctx.moveTo(0, 0);
-
-    if (partialLength <= this.straightLengthWhenZigZag) {
-      // Still in the initial straight section
-      ctx.lineTo(partialLength, 0);
-    } else if (partialLength >= this.lineLength - this.straightLengthWhenZigZag) {
-      // Reached the final straight section
-      ctx.lineTo(this.straightLengthWhenZigZag, 0);
-      let zx = this.straightLengthWhenZigZag;
-      for (let n = 0; zx < this.lineLength - this.straightLengthWhenZigZag; n++) {
-        zx = (n + 1) * this.zigzagSpacing;
-        const zy = n % 2 == 0 ? -this.oneZigZagLength : this.oneZigZagLength;
-        ctx.lineTo(zx, zy);
-      }
-      ctx.lineTo(this.lineLength - this.straightLengthWhenZigZag, 0);
-      ctx.lineTo(partialLength, 0);
-    } else {
-      // In the zigzag section
-      ctx.lineTo(this.straightLengthWhenZigZag, 0);
-      let zx = this.straightLengthWhenZigZag;
-      for (let n = 0; zx < partialLength; n++) {
-        zx = (n + 1) * this.zigzagSpacing;
-        if (zx >= partialLength) {
-          // Interpolate the last partial segment
-          const prevZx = n * this.zigzagSpacing;
-          const prevZy = (n - 1) % 2 == 0 ? -this.oneZigZagLength : this.oneZigZagLength;
-          const targetZy = n % 2 == 0 ? -this.oneZigZagLength : this.oneZigZagLength;
-          const segmentProgress = (partialLength - prevZx) / this.zigzagSpacing;
-          const partialZy = prevZy + (targetZy - prevZy) * segmentProgress;
-          ctx.lineTo(partialLength, partialZy);
-          break;
-        }
-        const zy = n % 2 == 0 ? -this.oneZigZagLength : this.oneZigZagLength;
-        ctx.lineTo(zx, zy);
-      }
-    }
-
     ctx.stroke();
-    ctx.restore();
   }
 }

@@ -5,7 +5,7 @@ import { Drawable } from "./Drawable";
 /**
  * Represents a line with optional arrow heads at either or both ends.
  * Arrows are drawn with an offset if they share the same nodes as an edge,
- * and arrow heads don't overlap with node circles.
+ * and the tips of the arrow heads touch the node circles.
  */
 export class ArrowLine implements Drawable {
   from: Point;
@@ -18,7 +18,7 @@ export class ArrowLine implements Drawable {
   offset: number;
   /** Size of the arrow head */
   headSize: number;
-  /** Radius of the nodes at the endpoints (to avoid overlapping) */
+  /** Visible radius of the nodes at the endpoints, i.e., including their stroke */
   nodeRadiusFrom: number;
   nodeRadiusTo: number;
 
@@ -40,63 +40,75 @@ export class ArrowLine implements Drawable {
     this.headAtStart = headAtStart;
     this.headAtEnd = headAtEnd;
     this.offset = offset;
-    this.headSize = Math.max(8, lineWidth * 3);
+    // The minimum size must follow the export scale, just like the line width does
+    const minHeadSize = 8 * GlobalSettings.instance.exportScaleFactor;
+    this.headSize = Math.max(minHeadSize, lineWidth * 3);
     this.nodeRadiusFrom = nodeRadiusFrom;
     this.nodeRadiusTo = nodeRadiusTo;
   }
 
   /**
-   * Calculate the adjusted start and end points that don't overlap with node circles
+   * Distance along the line between the center of a node and its visible edge
    */
-  private getAdjustedPoints(): { start: Point; end: Point } {
-    // Direction vector from start to end
+  private getNodeMargin(nodeRadius: number): number {
+    // A line moved to the side meets the circle closer to its center.
+    // If it passes the node completely, it stops where the node begins.
+    return Math.abs(this.offset) < nodeRadius
+      ? Math.sqrt(nodeRadius ** 2 - this.offset ** 2)
+      : nodeRadius;
+  }
+
+  /**
+   * Calculate the start and end points, which lie on the visible edges of the nodes,
+   * and the size of the arrow heads that fits in between.
+   *
+   * @returns null if there is no space between the nodes
+   */
+  private getGeometry(): { start: Point; end: Point; angle: number; headSize: number } | null {
     const dx = this.to.x - this.from.x;
     const dy = this.to.y - this.from.y;
     const length = Math.sqrt(dx * dx + dy * dy);
+    const startMargin = this.getNodeMargin(this.nodeRadiusFrom);
+    const endMargin = this.getNodeMargin(this.nodeRadiusTo);
+    const available = length - startMargin - endMargin;
 
-    if (length === 0) {
-      return { start: this.from, end: this.to };
+    if (length === 0 || available <= 0) {
+      return null;
     }
 
     // Unit vector
     const ux = dx / length;
     const uy = dy / length;
 
-    // Apply offset perpendicular to the line direction
-    let offsetX = 0;
-    let offsetY = 0;
-    if (this.offset !== 0) {
-      // Perpendicular vector (rotate 90 degrees)
-      offsetX = -uy * this.offset;
-      offsetY = ux * this.offset;
-    }
+    // Apply offset perpendicular to the line direction (rotated by 90 degrees)
+    const offsetX = -uy * this.offset;
+    const offsetY = ux * this.offset;
 
-    // Shorten from both ends to account for node radius and arrow head
-    const startMargin = this.nodeRadiusFrom + (this.headAtStart ? this.headSize : 0);
-    const endMargin = this.nodeRadiusTo + (this.headAtEnd ? this.headSize : 0);
+    const nrOfHeads = (this.headAtStart ? 1 : 0) + (this.headAtEnd ? 1 : 0);
 
-    const start = new Point(
-      this.from.x + ux * startMargin + offsetX,
-      this.from.y + uy * startMargin + offsetY
-    );
-
-    const end = new Point(
-      this.to.x - ux * endMargin + offsetX,
-      this.to.y - uy * endMargin + offsetY
-    );
-
-    return { start, end };
+    return {
+      start: new Point(
+        this.from.x + ux * startMargin + offsetX,
+        this.from.y + uy * startMargin + offsetY
+      ),
+      end: new Point(
+        this.to.x - ux * endMargin + offsetX,
+        this.to.y - uy * endMargin + offsetY
+      ),
+      angle: Math.atan2(dy, dx),
+      headSize: Math.min(this.headSize, available / Math.max(1, nrOfHeads)),
+    };
   }
 
   /**
-   * Draw an arrow head at the specified point
+   * Draw an arrow head with its tip at the specified point
    */
   private drawArrowHead(
     ctx: CanvasRenderingContext2D,
     point: Point,
-    angle: number
+    angle: number,
+    headLength: number
   ): void {
-    const headLength = this.headSize;
     const headAngle = Math.PI / 6; // 30 degrees
 
     ctx.save();
@@ -152,7 +164,7 @@ export class ArrowLine implements Drawable {
           this.lineWidth,
           this.headAtEnd,
           this.headAtStart,
-          this.offset,
+          -this.offset, // the same side, seen from the other end
           this.nodeRadiusTo,
           this.nodeRadiusFrom
         ),
@@ -160,30 +172,39 @@ export class ArrowLine implements Drawable {
       return;
     }
 
-    // Get adjusted points that don't overlap with nodes
-    const { start, end } = this.getAdjustedPoints();
+    const geometry = this.getGeometry();
+    if (!geometry) {
+      return;
+    }
+    const { start, end, angle, headSize } = geometry;
 
-    // Calculate angle of the line
-    const angle = Math.atan2(end.y - start.y, end.x - start.x);
+    // The line ends at the base of the arrow heads, so that it does not stick out at their tips
+    const ux = Math.cos(angle);
+    const uy = Math.sin(angle);
+    const startInset = this.headAtStart ? headSize : 0;
+    const endInset = this.headAtEnd ? headSize : 0;
+    const available = Math.hypot(end.x - start.x, end.y - start.y);
 
-    // Draw the line
-    ctx.strokeStyle = this.color;
-    ctx.lineWidth = this.lineWidth;
-    ctx.lineCap = "round";
+    // If the heads had to shrink, they fill all the space
+    if (available - startInset - endInset > 1e-6 * available) {
+      ctx.strokeStyle = this.color;
+      ctx.lineWidth = this.lineWidth;
+      ctx.lineCap = "round";
 
-    ctx.beginPath();
-    ctx.moveTo(start.x, start.y);
-    ctx.lineTo(end.x, end.y);
-    ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(start.x + ux * startInset, start.y + uy * startInset);
+      ctx.lineTo(end.x - ux * endInset, end.y - uy * endInset);
+      ctx.stroke();
+    }
 
     // Draw arrow heads
     if (this.headAtEnd) {
-      this.drawArrowHead(ctx, end, angle);
+      this.drawArrowHead(ctx, end, angle, headSize);
     }
 
     if (this.headAtStart) {
       // Arrow head at start points in opposite direction
-      this.drawArrowHead(ctx, start, angle + Math.PI);
+      this.drawArrowHead(ctx, start, angle + Math.PI, headSize);
     }
   }
 }

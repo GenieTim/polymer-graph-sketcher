@@ -101,9 +101,7 @@ These settings affect both new as well as currently selected nodes/vertices.
 
 ### Tools
 
-> [!WARNING]  
-> Many of these tools are non-reversible, as implemented currently.
-> Be sure to export your graph beforehand to have a backup.
+These tools can be undone like any other change (`Ctrl/Cmd + z`).
 
 - Remove duplicate edges: Eliminate any edges between the same two nodes in the graph
 - Remove self-edges: Remove any edges that connect a node to itself
@@ -112,7 +110,7 @@ These settings affect both new as well as currently selected nodes/vertices.
 - Remove bifunctional nodes: Remove nodes that have exactly two connections, merge these two connections to one
 - Merge connection by edge color: Combine edges of the same color
 - Select vertices with stroke: Select nodes based on their outline color
-- Disable PBC: Toggle periodic boundary conditions
+- Disable PBC: Turn off the periodic boundary conditions. This also applies to the simulation tools: force balance and position equilibration then use the direct distances between nodes, and nodes stay in the box rather than wrapping around to the other side
 
 ### Auto-Save and State Persistence
 
@@ -137,22 +135,22 @@ The import of the JSON file is offered at the bottom of the tools.
 
 ### Movie Recording
 
-Create animated movies of your graph construction and simulation processes.
-
-The Movie Recording feature allows you to:
-
-1. **Record Edge Additions**: Capture edges as you add them, then generate smooth animations showing the graph being built
-2. **Animate Simulations**: Record force balance or position equilibration steps at a controlled speed
-3. **Create Combined Movies**: Combine multiple animation types into a single video
+Create stop-motion movies: capture states of your graph one after the other, and export them as a video with smooth transitions in between.
 
 #### How to Use
 
-1. Open the "Movie Recording" accordion section in the controls
-2. Choose your animation type:
-   - **Edge Addition**: Click "Start Recording Edges", add edges in your graph, then "Stop Recording". Adjust duration and create the movie.
-   - **Simulation**: Select nodes, configure simulation parameters, and create a simulation movie
-   - **Combined**: Create movies with both edge additions and simulation steps
-3. Movies are automatically downloaded as WebM video files
+1. Open the "Movie Recording" section in the controls and click "Start Recording"
+2. Click "Capture Frame", or press `f`, to capture the current state of the graph
+3. Set the "Duration per frame", i.e., how long the transition _to_ the next captured frame takes. It can be different for each capture; the last captured frame is also shown for its duration at the end
+4. Change the graph, and capture again. Repeat steps 3 and 4 as often as you like; "Remove Last" discards the latest capture
+5. Click "Stop Recording"
+6. Choose how to create the movie:
+   - **Interpolate between frames**: If enabled, nodes move smoothly from one capture to the next, while added edges and arrows grow and removed ones shrink. If disabled, each capture is shown as a static image for its duration
+   - **Interpolation of positions**: With "Linear", nodes move on straight paths. With "Cubic", they follow smooth curves (Catmull-Rom splines) through all captured positions, without abrupt changes of direction; this needs at least three captures
+   - **Movie resolution**: Full HD, 1440p or 4K (default). The canvas is scaled to fit into this resolution, keeping its aspect ratio
+7. Click "Create Stop-Motion Movie". Encoding takes as long as the movie itself; keep the tab open and visible meanwhile. The movie is then downloaded as a WebM video file
+
+To animate a simulation, capture a frame, run some force balance or position equilibration steps (see [Tools](#tools)), and capture again.
 
 ## Keyboard Shortcuts
 

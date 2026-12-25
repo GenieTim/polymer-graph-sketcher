@@ -3,6 +3,11 @@ import { GlobalSettings } from "./GlobalSettings";
 
 /**
  * Utility functions for Periodic Boundary Conditions (PBC)
+ *
+ * `applyPBC`, `moveIntoBox` and `getShortestDisplacement`, and thereby everything
+ * built on them, follow the setting `disablePBC`: if it is set, distances are
+ * direct ones, and positions are not wrapped. Callers that must keep positions
+ * inside the box in that case need `clampIntoBox` or `stepInsideBox`.
  */
 
 /**
@@ -11,10 +16,13 @@ import { GlobalSettings } from "./GlobalSettings";
  * 
  * @param distance - The distance vector to adjust
  * @param boxHalf - Half of the box size (width/2, height/2)
- * @returns The adjusted distance vector
+ * @returns The adjusted distance vector; an unchanged copy if PBC are disabled
  */
 export function applyPBC(distance: Vector2d, boxHalf: Vector2d): Vector2d {
   const result = new Vector2d(distance.x, distance.y);
+  if (GlobalSettings.instance.disablePBC) {
+    return result;
+  }
   
   // Adjust x coordinate
   while (result.x > boxHalf.x) {
@@ -40,10 +48,13 @@ export function applyPBC(distance: Vector2d, boxHalf: Vector2d): Vector2d {
  * 
  * @param point - The point to move
  * @param boxSize - The size of the box
- * @returns The wrapped point
+ * @returns The wrapped point; an unchanged copy if PBC are disabled
  */
 export function moveIntoBox(point: Point, boxSize: Vector2d): Point {
   const result = new Point(point.x, point.y);
+  if (GlobalSettings.instance.disablePBC) {
+    return result;
+  }
   
   while (result.x < 0) {
     result.x += boxSize.x;
@@ -61,6 +72,76 @@ export function moveIntoBox(point: Point, boxSize: Vector2d): Point {
   return result;
 }
 
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
+
+/**
+ * Move a point to the closest position inside the box, without wrapping
+ */
+export function clampIntoBox(point: Point, boxSize: Vector2d): Point {
+  return new Point(clamp(point.x, 0, boxSize.x), clamp(point.y, 0, boxSize.y));
+}
+
+/**
+ * Limit a displacement common to several points such that it does not move any
+ * of them out of the box. Points that are outside already may only move inwards.
+ */
+export function limitDisplacementToBox(
+  points: Point[],
+  displacement: Vector2d,
+  boxSize: Vector2d
+): Vector2d {
+  const limit = (values: number[], delta: number, size: number) =>
+    clamp(
+      delta,
+      Math.min(0, -Math.min(...values)),
+      Math.max(0, size - Math.max(...values))
+    );
+  return new Vector2d(
+    limit(points.map((point) => point.x), displacement.x, boxSize.x),
+    limit(points.map((point) => point.y), displacement.y, boxSize.y)
+  );
+}
+
+/**
+ * Take a step inside a box with reflecting walls.
+ * A step that would leave the box is mirrored, which keeps its length. Only if
+ * the mirrored step does not fit either, it is folded back into the box.
+ *
+ * @param start - Where the step starts. If outside the box, the box is extended up to there.
+ * @param step - The displacement to attempt
+ * @param boxSize - The size of the box
+ * @returns The position after the step
+ */
+export function stepInsideBox(
+  start: Point,
+  step: Vector2d,
+  boxSize: Vector2d
+): Point {
+  const stepAlongAxis = (from: number, delta: number, size: number) => {
+    const min = Math.min(0, from);
+    const max = Math.max(size, from);
+    const fits = (value: number) => value >= min && value <= max;
+    if (fits(from + delta)) {
+      return from + delta;
+    }
+    if (fits(from - delta)) {
+      return from - delta;
+    }
+    const length = max - min;
+    if (!Number.isFinite(delta) || length <= 0) {
+      return from;
+    }
+    const remainder = Math.abs(from + delta - min) % (2 * length);
+    return min + (remainder > length ? 2 * length - remainder : remainder);
+  };
+  return new Point(
+    stepAlongAxis(start.x, step.x, boxSize.x),
+    stepAlongAxis(start.y, step.y, boxSize.y)
+  );
+}
+
 /**
  * Calculate the shortest displacement between two positions considering PBC
  * Returns the displacement that may cross boundaries
@@ -68,7 +149,7 @@ export function moveIntoBox(point: Point, boxSize: Vector2d): Point {
  * @param start - Starting position
  * @param end - Ending position
  * @param boxSize - The size of the box
- * @returns The shortest displacement vector
+ * @returns The shortest displacement vector; the direct one if PBC are disabled
  */
 export function getShortestDisplacement(
   start: Point,
@@ -77,6 +158,9 @@ export function getShortestDisplacement(
 ): { dx: number; dy: number } {
   let dx = end.x - start.x;
   let dy = end.y - start.y;
+  if (GlobalSettings.instance.disablePBC) {
+    return { dx, dy };
+  }
   
   // Check if wrapping around is shorter for x
   if (Math.abs(dx) > boxSize.x / 2) {
@@ -145,6 +229,26 @@ export function interpolateWithPBC(
 }
 
 /**
+ * Bring a position on a curve from start to end back into the box.
+ * Curves may overshoot. Without PBC, they are stopped at the walls, unless
+ * the start or end are further outside themselves.
+ */
+function moveCurvePointIntoBox(
+  point: Point,
+  start: Point,
+  end: Point,
+  boxSize: Vector2d
+): Point {
+  if (!GlobalSettings.instance.disablePBC) {
+    return moveIntoBox(point, boxSize);
+  }
+  return new Point(
+    clamp(point.x, Math.min(0, start.x, end.x), Math.max(boxSize.x, start.x, end.x)),
+    clamp(point.y, Math.min(0, start.y, end.y), Math.max(boxSize.y, start.y, end.y))
+  );
+}
+
+/**
  * Cubic Hermite spline interpolation with PBC
  * Uses the four-point method (Catmull-Rom style tangents)
  * 
@@ -202,8 +306,8 @@ export function interpolateCubicWithPBC(
     p1.y + interpY
   );
   
-  // Wrap coordinates back into the box
-  return moveIntoBox(interpolated, boxSize);
+  // Bring coordinates back into the box
+  return moveCurvePointIntoBox(interpolated, p1, p2, boxSize);
 }
 
 /**
@@ -268,6 +372,6 @@ export function interpolateCatmullRomWithPBC(
     p1.y + interpY
   );
   
-  // Wrap coordinates back into the box
-  return moveIntoBox(interpolated, boxSize);
+  // Bring coordinates back into the box
+  return moveCurvePointIntoBox(interpolated, p1, p2, boxSize);
 }

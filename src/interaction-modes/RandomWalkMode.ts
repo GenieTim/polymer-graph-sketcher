@@ -1,5 +1,5 @@
 import { InteractionMode } from "./InteractionMode";
-import { ActionManager, AddNodesAction, AddEdgesAction } from "../actions";
+import { ActionManager, AddNodesAction, AddEdgesAction, CompositeAction } from "../actions";
 import { Point } from "../models";
 import { UIFacade } from "../facades/UIFacade";
 
@@ -18,15 +18,21 @@ export class RandomWalkMode implements InteractionMode {
   onCanvasClick(point: Point, actionManager: ActionManager): void {
     const walk = this.doRandomWalk(point);
     
-    actionManager.addAction(new AddNodesAction(walk.nodes));
     actionManager.addAction(
-      new AddEdgesAction(
-        walk.edges.map((edge: any) => edge.fromId),
-        walk.edges.map((edge: any) => edge.toId),
-        this.uiFacade
-      )
+      new CompositeAction([
+        new AddNodesAction(walk.nodes),
+        new AddEdgesAction(
+          walk.edges.map((edge: any) => edge.fromId),
+          walk.edges.map((edge: any) => edge.toId),
+          this.uiFacade
+        ),
+      ])
     );
     
-    this.nodeCounter.value += walk.nodes.length + 1;
+    // The walk uses ids following the largest one in the graph, not the counter
+    this.nodeCounter.value = Math.max(
+      this.nodeCounter.value,
+      ...walk.nodes.map((node: any) => node.id + 1)
+    );
   }
 }

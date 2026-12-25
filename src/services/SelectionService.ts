@@ -14,7 +14,9 @@ export class SelectionService {
   }
 
   addItem(item: Selectable): void {
-    this.selectedItems.push(item);
+    if (!this.hasItem(item)) {
+      this.selectedItems.push(item);
+    }
   }
 
   setItem(item: Selectable): void {
@@ -30,7 +32,7 @@ export class SelectionService {
   }
 
   setSelectedItems(items: Selectable[]): void {
-    this.selectedItems = items;
+    this.selectedItems = [...items];
   }
 
   removeItem(item: Selectable): void {
@@ -43,8 +45,11 @@ export class SelectionService {
     }
   }
 
+  /**
+   * Get a copy of the selected items (which is thus not affected by later changes)
+   */
   getSelectedItems(): Selectable[] {
-    return this.selectedItems;
+    return [...this.selectedItems];
   }
 
   getItemsOfClass<T extends Selectable>(cls: new (...args: any[]) => T): T[] {

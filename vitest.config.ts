@@ -9,6 +9,8 @@ export default defineConfig({
     exclude: ['tests/e2e/**', 'node_modules/**'],
     globals: true,
     environment: 'happy-dom',
+    // Videos are encoded in real time, so these tests take as long as the videos they create
+    testTimeout: 20000,
     setupFiles: ['./tests/setup.ts'],
     coverage: {
       provider: 'v8',

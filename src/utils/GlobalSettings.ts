@@ -10,16 +10,42 @@ export enum InterpolationMode {
 }
 
 /**
+ * Resolution of exported movies
+ */
+export enum MovieResolution {
+  FULL_HD = '1080p',
+  QHD = '1440p',
+  UHD_4K = '2160p'
+}
+
+export const DEFAULT_MOVIE_RESOLUTION = MovieResolution.UHD_4K;
+
+/**
+ * Validate a movie resolution, e.g. from a saved file: unknown or missing ones give the default
+ */
+export function parseMovieResolution(value: unknown): MovieResolution {
+  return Object.values(MovieResolution).find((resolution) => resolution === value)
+    ?? DEFAULT_MOVIE_RESOLUTION;
+}
+
+/**
  * A settings class, which is a singleton pattern.
  * 
  */
 export class GlobalSettings {
+  /** Whether the canvas is currently scaled up for an export (runtime state) */
   isScaled: boolean = false;
+  /** The scale factor of the running export; 1 when not exporting (runtime state) */
+  exportScaleFactor: number = 1;
   canvasSize: Point;
   backgroundColor: string;
+  borderColor: string = "#000000";
+  /** The requested scale factor for image exports. See `exportScaleFactor` for the one in use. */
   imageScaleFactor: number;
   disablePBC: boolean = false;
   interpolationMode: InterpolationMode = InterpolationMode.LINEAR;
+  /** The resolution movies are scaled to, independent of `imageScaleFactor` */
+  movieResolution: MovieResolution = DEFAULT_MOVIE_RESOLUTION;
 
   static #instance: GlobalSettings;
 
@@ -59,6 +85,7 @@ export class GlobalSettings {
     if ("interpolationMode" in json) {
       GlobalSettings.#instance.interpolationMode = json.interpolationMode as InterpolationMode;
     }
+    GlobalSettings.#instance.movieResolution = parseMovieResolution(json.movieResolution);
     return GlobalSettings.#instance;
   }
 }

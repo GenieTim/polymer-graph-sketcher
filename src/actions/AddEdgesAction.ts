@@ -1,5 +1,5 @@
 import { Action } from "./Action";
-import { graph } from "../models";
+import { Edge, graph } from "../models";
 import { UIFacade } from "../facades/UIFacade";
 
 /**
@@ -8,8 +8,8 @@ import { UIFacade } from "../facades/UIFacade";
  * retrieved from the UI elements, and tracks the created edges to enable undoing.
  */
 export class AddEdgesAction implements Action {
-  /** Stores the IDs of edges created by this action for later removal during undo */
-  private edgeIds: number[] = [];
+  /** The created edges, reused when redoing, since later actions refer to these objects */
+  private edges: Edge[] | null = null;
 
   /**
    * Creates a new AddEdgesAction.
@@ -35,28 +35,26 @@ export class AddEdgesAction implements Action {
    * from the UI elements.
    */
   do() {
-    for (let i = 0; i < this.edgesFrom.length; i++) {
-      this.edgeIds.push(
-        graph.addEdge(
-          this.edgesFrom[i],
-          this.edgesTo[i],
-          this.uiFacade.getInputValue("edgeColor"),
-          this.uiFacade.getInputValueAsNumber("lineWidth")
-        )
-      );
+    if (this.edges) {
+      const index = graph.getAllEdges().length;
+      graph.insertEdges(this.edges.map((item, i) => ({ item, index: index + i })));
+      return;
     }
+    this.edges = this.edgesFrom.map((fromId, i) => {
+      const index = graph.addEdge(
+        fromId,
+        this.edgesTo[i],
+        this.uiFacade.getInputValue("edgeColor"),
+        this.uiFacade.getInputValueAsNumber("lineWidth")
+      );
+      return graph.getAllEdges()[index];
+    });
   }
 
   /**
-   * Undoes the edge addition by removing all edges created by this action
-   * in reverse order to maintain consistency.
+   * Undoes the edge addition by removing all edges created by this action.
    */
   undo() {
-    this.edgeIds
-      .slice()
-      .reverse()
-      .forEach((edgeId) => {
-        graph.deleteEdge(edgeId);
-      });
+    this.edges?.forEach((edge) => graph.deleteEdge(edge));
   }
 }

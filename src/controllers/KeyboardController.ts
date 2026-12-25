@@ -1,5 +1,6 @@
 import { UIFacade } from "../facades/UIFacade";
 import { Container } from "../core/Container";
+import type { GlobalSettings } from "../utils/GlobalSettings";
 
 /**
  * Controller for keyboard shortcuts
@@ -23,6 +24,13 @@ export class KeyboardController {
    * Handle keyboard events
    */
   private handleKeyDown(event: KeyboardEvent): void {
+    if (
+      this.isEditingInput(event) ||
+      this.container.get<GlobalSettings>("settings").isScaled // an export is running
+    ) {
+      return;
+    }
+
     const actionManager = this.container.get<any>("actionManager");
     const modeFactory = this.container.get<any>("modeFactory");
     const ClearSelectionAction = this.container.get<any>(
@@ -41,24 +49,28 @@ export class KeyboardController {
 
     // Ctrl/Cmd shortcuts
     if (event.ctrlKey || event.metaKey) {
+      // With Shift, browsers report either "z" or "Z", depending on the platform
+      const key = event.key.toLowerCase();
+
       // Undo: Ctrl/Cmd + Z (without Shift)
-      if (event.key === "z" && !event.shiftKey) {
+      if (key === "z" && !event.shiftKey) {
         event.preventDefault();
         actionManager.undo();
         return;
       }
 
       // Redo: Ctrl/Cmd + Shift + Z OR Ctrl/Cmd + Y
-      if ((event.key === "z" && event.shiftKey) || event.key === "y") {
+      if ((key === "z" && event.shiftKey) || key === "y") {
         event.preventDefault();
         actionManager.redo();
         return;
       }
 
       // Save: Ctrl/Cmd + S
-      if (event.key === "s") {
+      if (key === "s") {
         event.preventDefault();
-        // TODO: Call export/save functions
+        ui.getElement("saveImageButton")?.click();
+        ui.getElement("exportGraphButton")?.click();
         return;
       }
 
@@ -67,6 +79,7 @@ export class KeyboardController {
 
     // Shift key shortcuts (without Ctrl/Cmd/Alt)
     if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      this.preventTypeToSelect(event);
       switch (event.key) {
         case "A":
           modeFactory.setCurrentMode("arrow");
@@ -78,6 +91,7 @@ export class KeyboardController {
 
     // Plain key shortcuts (without modifiers)
     if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+      this.preventTypeToSelect(event);
       switch (event.key) {
         // Selection shortcuts
         case "a":
@@ -92,9 +106,11 @@ export class KeyboardController {
           break;
         case "Backspace":
         case "Delete":
-          actionManager.addAction(
-            new DeleteNodesAction(selection.getItemsOfClass(Node))
-          );
+          if (!selection.empty) {
+            actionManager.addAction(
+              new DeleteNodesAction(selection.getItemsOfClass(Node))
+            );
+          }
           break;
 
         // Mode shortcuts
@@ -136,6 +152,40 @@ export class KeyboardController {
           (ui.getElement("captureFrameBtn") as HTMLButtonElement).click();
           break;
       }
+    }
+  }
+
+  /**
+   * Check whether a key press is meant for the input that has the focus.
+   *
+   * Numeric inputs only get the keys that they can use, such that the other shortcuts
+   * keep working, e.g. `f` to capture a frame right after changing its duration.
+   */
+  private isEditingInput(event: KeyboardEvent): boolean {
+    const target = event.target;
+    if (
+      target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLInputElement &&
+        ["text", "search"].includes(target.type))
+    ) {
+      return true;
+    }
+    if (!(target instanceof HTMLInputElement) || target.type !== "number") {
+      return false;
+    }
+    const key = event.key.toLowerCase();
+    return event.ctrlKey || event.metaKey
+      ? ["a", "c", "v", "x", "y", "z"].includes(key)
+      : ["backspace", "delete", "e"].includes(key);
+  }
+
+  /**
+   * Prevent letters from also choosing an option of a focused dropdown: the mode switch
+   * keeps the focus after use, and would replace the mode set by a shortcut.
+   */
+  private preventTypeToSelect(event: KeyboardEvent): void {
+    if (event.target instanceof HTMLSelectElement && /^[a-z]$/i.test(event.key)) {
+      event.preventDefault();
     }
   }
 

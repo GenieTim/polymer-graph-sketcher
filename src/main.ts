@@ -141,7 +141,7 @@ function bootstrap(): void {
   if (loadResult.success) {
     // Update canvas and UI to match loaded settings
     canvasFacade.resize(settings.canvasSize.x, settings.canvasSize.y);
-    uiFacade.updateCanvasSizeUI(settings.canvasSize.x, settings.canvasSize.y);
+    uiFacade.updateSettingsUI(settings);
     
     // Update node counter based on loaded graph
     if (graph.getNrOfNodes() > 0) {

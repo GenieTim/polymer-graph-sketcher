@@ -1,12 +1,14 @@
 import { Action } from "./Action";
 import { Node, graph } from "../models";
-import { selection } from "../services/SelectionService";
+import { Selectable, selection } from "../services/SelectionService";
 
 /**
  * Action that handles the addition of multiple nodes to the graph.
  * This action creates new nodes with the specified properties and selects them after creation.
  */
 export class AddNodesAction implements Action {
+  private previousSelection: Selectable[] = [];
+
   /**
    * Creates a new AddNodesAction.
    *
@@ -16,35 +18,25 @@ export class AddNodesAction implements Action {
 
   /**
    * Performs the node addition by:
-   * 1. Creating new nodes in the graph with properties from the provided nodes
-   * 2. Selecting all the newly created nodes
+   * 1. Adding the provided nodes to the graph
+   * 2. Selecting all of them
    */
   do() {
     this.nodes.forEach((node) => {
-      graph.setNode(
-        new Node(
-          node.id,
-          node.coordinates,
-          node.radius,
-          node.strokeWidth,
-          node.fillColor,
-          node.strokeColor
-        )
-      );
+      graph.setNode(node);
     });
-    selection.setSelectedItems(
-      this.nodes.map((node) => {
-        return graph.getNode(node.id);
-      })
-    );
+    this.previousSelection = selection.getSelectedItems();
+    selection.setSelectedItems(this.nodes);
   }
 
   /**
-   * Undoes the node addition by removing all added nodes from the graph.
+   * Undoes the node addition by removing all added nodes from the graph
+   * and restoring the previous selection.
    */
   undo() {
     this.nodes.forEach((node) => {
       graph.deleteNode(node.id);
     });
+    selection.setSelectedItems(this.previousSelection);
   }
 }

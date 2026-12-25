@@ -1,7 +1,15 @@
 import { Edge, graph, Node } from "../models";
 import { Point, Vector2d } from "../models";
 import { selection } from "./SelectionService";
-import { applyPBC, moveIntoBox, getBoxSize, getBoxHalf } from "../utils";
+import {
+  GlobalSettings,
+  applyPBC,
+  clampIntoBox,
+  getBoxHalf,
+  getBoxSize,
+  moveIntoBox,
+  stepInsideBox,
+} from "../utils";
 
 function computeForceBetween(node1: Node, node2: Node): Vector2d {
   const pos1 = new Vector2d(node1.coordinates.x, node1.coordinates.y);
@@ -42,6 +50,7 @@ export function doRandomWalk(startingPoint: Point): {
   edges: Edge[];
 } {
   const boxSize = getBoxSize();
+  const { disablePBC } = GlobalSettings.instance;
 
   const stepSize: number = (
     document.getElementById("randomWalkStepSize") as HTMLInputElement
@@ -84,6 +93,9 @@ export function doRandomWalk(startingPoint: Point): {
 
   // Initialize current position and direction
   let currentPosition = new Point(startingPoint.x, startingPoint.y);
+  if (disablePBC) {
+    currentPosition = clampIntoBox(currentPosition, boxSize);
+  }
   // Start with a random direction (0 to 2π)
   let currentDirection = Math.random() * 2 * Math.PI;
 
@@ -101,12 +113,31 @@ export function doRandomWalk(startingPoint: Point): {
     currentDirection += angleChange;
 
     // Calculate the new position
-    const newX = currentPosition.x + stepSize * Math.cos(currentDirection);
-    const newY = currentPosition.y + stepSize * Math.sin(currentDirection);
-    currentPosition = new Point(newX, newY);
+    const stepX = stepSize * Math.cos(currentDirection);
+    const stepY = stepSize * Math.sin(currentDirection);
+    const newPosition = new Point(
+      currentPosition.x + stepX,
+      currentPosition.y + stepY
+    );
 
-    // Move into the box
-    currentPosition = moveIntoBox(currentPosition, boxSize);
+    if (disablePBC) {
+      // Reflect the walk at the walls, and continue in the reflected direction
+      const reflected = stepInsideBox(
+        currentPosition,
+        new Vector2d(stepX, stepY),
+        boxSize
+      );
+      if (reflected.x !== newPosition.x || reflected.y !== newPosition.y) {
+        currentDirection = Math.atan2(
+          reflected.y - currentPosition.y,
+          reflected.x - currentPosition.x
+        );
+      }
+      currentPosition = reflected;
+    } else {
+      // Move into the box
+      currentPosition = moveIntoBox(newPosition, boxSize);
+    }
 
     // Create a new node at the new position
     const newNode = new Node(
@@ -146,7 +177,9 @@ export function doPositionEquilibrationStep(): void {
 
   if (nodes.length < 1) return; // No need to equilibrate if there's only one or zero nodes
 
+  const boxSize = getBoxSize();
   const boxHalf = getBoxHalf();
+  const { disablePBC } = GlobalSettings.instance;
 
   // Repulsion factor - can be adjusted as needed
   const repulsionStrength = 25.0;
@@ -166,7 +199,7 @@ export function doPositionEquilibrationStep(): void {
       );
       let distance = pos2.subtract(pos1);
 
-      // Apply periodic boundary conditions
+      // Apply periodic boundary conditions (if enabled)
       distance = applyPBC(distance, boxHalf);
 
       // Calculate distance magnitude
@@ -187,6 +220,21 @@ export function doPositionEquilibrationStep(): void {
 
     // console.log(`Node ${node.id} experiences force: ${totalForce.toString()} and has radius ${node.radius}...`);
 
+    if (disablePBC) {
+      // Stop at the walls. Nodes already outside return with the usual step size.
+      const target = clampIntoBox(
+        new Point(
+          node.coordinates.x + totalForce.x,
+          node.coordinates.y + totalForce.y
+        ),
+        boxSize
+      );
+      totalForce = new Vector2d(
+        target.x - node.coordinates.x,
+        target.y - node.coordinates.y
+      );
+    }
+
     // Limit the maximum step size to the node's radius
     if (totalForce.x > node.radius) totalForce.x = node.radius;
     if (totalForce.x < -node.radius) totalForce.x = -node.radius;
@@ -199,8 +247,6 @@ export function doPositionEquilibrationStep(): void {
       node.coordinates.y + totalForce.y
     );
 
-    // Ensure the node stays within the box
-    // const boundedPos = moveIntoBox(newPos, boxSize);
     node.coordinates = newPos;
   }
 }

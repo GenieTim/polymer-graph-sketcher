@@ -1,10 +1,11 @@
 /**
  * Video Encoder Module
  * 
- * Handles offline video encoding using a hidden canvas and MediaRecorder.
- * Generates videos with precise timing using frame accumulation.
+ * Handles video encoding using a hidden canvas and MediaRecorder.
  * 
  * Key behavior:
+ * - MediaRecorder timestamps frames with the time at which they are captured.
+ *   Therefore, encoding must run in real time: a video of 10s takes 10s to encode.
  * - ALL animation frames are executed (e.g., simulation steps always run)
  * - Video frames are captured only when accumulated time ≥ video frame duration
  * - This ensures complete animation with accurate timing
@@ -113,97 +114,88 @@ export class VideoEncoder {
   ): Promise<Blob> {
     this.init();
 
-    return new Promise((resolve, reject) => {
-      if (!this.mediaRecorder || !this.ctx || !this.stream || !this.canvas) {
-        reject(new Error('Encoder not initialized'));
+    const { mediaRecorder, ctx, stream, canvas } = this;
+    if (!mediaRecorder || !ctx || !stream || !canvas) {
+      throw new Error('Encoder not initialized');
+    }
+
+    const recorded = new Promise<Blob>((resolve, reject) => {
+      mediaRecorder.onstop = () => resolve(new Blob(this.recordedChunks, { type: 'video/webm' }));
+      mediaRecorder.onerror = (event) => reject((event as any).error ?? new Error('Video recording failed'));
+    });
+
+    const abort = new AbortController();
+    try {
+      mediaRecorder.start();
+      await Promise.race([
+        this.captureFrames(frames, ctx, stream, abort.signal, onProgress).then(() => {
+          if (!abort.signal.aborted) {
+            mediaRecorder.stop();
+          }
+        }),
+        recorded,
+      ]);
+      const blob = await recorded;
+      console.log(`Video encoded: ${blob.size} bytes from ${frames.length} animation frames`);
+      return blob;
+    } finally {
+      // If the recorder failed, do not keep rendering in the background
+      abort.abort();
+      this.cleanup();
+    }
+  }
+
+  /**
+   * Render all frames and capture them at the time they should have in the video
+   */
+  private async captureFrames(
+    frames: Array<{ render: RenderFunction; durationMs: number }>,
+    ctx: CanvasRenderingContext2D,
+    stream: MediaStream,
+    signal: AbortSignal,
+    onProgress?: (current: number, total: number) => void
+  ): Promise<void> {
+    const msPerFrame = 1000 / this.options.fps;
+    // Without support for requestFrame, the stream captures frames automatically
+    const videoTrack = stream.getVideoTracks()[0] as any;
+    const requestFrame = () => videoTrack?.requestFrame?.();
+    const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+    let startTime: number | null = null;
+    let videoTime = 0; // End of the current frame in the video, in ms
+    let capturedFrames = 0;
+
+    for (let i = 0; i < frames.length; i++) {
+      // ALWAYS execute the render function to update state (e.g., simulation steps),
+      // even if the frame is too short to be captured
+      frames[i].render(ctx);
+      startTime ??= performance.now(); // do not count the slower, first rendering
+
+      videoTime += frames[i].durationMs;
+      // The tolerance avoids losing frames to floating point errors
+      const framesNeeded = Math.floor(videoTime / msPerFrame + 1e-6);
+      if (framesNeeded > capturedFrames) {
+        requestFrame();
+        capturedFrames = framesNeeded;
+        // Aiming for the absolute time, delays do not add up
+        const endTime = startTime + capturedFrames * msPerFrame;
+        do {
+          await sleep(Math.max(0, endTime - performance.now()));
+        } while (performance.now() < endTime && !signal.aborted);
+      }
+      if (signal.aborted) {
         return;
       }
 
-      const msPerFrame = 1000 / this.options.fps;
-      let frameIndex = 0;
-      let currentFrame = 0;
+      onProgress?.(i + 1, frames.length);
+    }
 
-      // Setup completion handler
-      this.mediaRecorder.onstop = () => {
-        const blob = new Blob(this.recordedChunks, { type: 'video/webm' });
-        console.log(`Video encoded: ${blob.size} bytes, ${frameIndex} video frames from ${currentFrame} animation frames`);
-        this.cleanup();
-        resolve(blob);
-      };
-
-      // Start recording
-      this.mediaRecorder.start();
-
-      // Get video track for manual frame requests
-      const videoTrack = this.stream.getVideoTracks()[0] as any;
-      const supportsRequestFrame = videoTrack && typeof videoTrack.requestFrame === 'function';
-      
-      console.log(`Starting video encoding: ${frames.length} frames, ${this.options.fps} fps, requestFrame support: ${supportsRequestFrame}`);
-
-      // Process frames with smart frame accumulation
-      let accumulatedTime = 0; // Track accumulated time for short frames
-      
-      const processNextFrame = async () => {
-        if (currentFrame >= frames.length) {
-          // All frames processed, wait for final frames to be captured
-          await new Promise(resolve => setTimeout(resolve, 500));
-          this.mediaRecorder!.stop();
-          return;
-        }
-
-        const frame = frames[currentFrame];
-        
-        // ALWAYS execute the render function to update state (e.g., simulation steps)
-        // This ensures all animation frames are processed even if not captured as video frames
-        frame.render(this.ctx!);
-        
-        accumulatedTime += frame.durationMs;
-        
-        // Calculate how many video frames we should output for accumulated time
-        const videoFramesNeeded = Math.floor(accumulatedTime / msPerFrame);
-
-        if (videoFramesNeeded >= 1) {
-          // We have enough accumulated time to capture video frames
-          
-          if (supportsRequestFrame) {
-            // Manual frame capture mode - request each frame explicitly
-            await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
-            
-            for (let i = 0; i < videoFramesNeeded; i++) {
-              videoTrack.requestFrame();
-              await new Promise(resolve => setTimeout(resolve, 5));
-            }
-          } else {
-            // Automatic capture mode - just wait for the stream to capture frames
-            // The stream will automatically capture at the specified FPS
-            const waitTime = videoFramesNeeded * msPerFrame;
-            await new Promise(resolve => setTimeout(resolve, waitTime));
-          }
-          
-          frameIndex += videoFramesNeeded;
-          
-          // Subtract the time we've "used" but keep the remainder
-          accumulatedTime -= videoFramesNeeded * msPerFrame;
-        }
-        // If videoFramesNeeded < 1, we still executed the render but didn't capture it
-        // The next frame will show the accumulated changes
-
-        // Report progress
-        if (currentFrame % 100 === 0 || currentFrame === frames.length - 1) {
-          console.log(`Progress: ${currentFrame + 1}/${frames.length} animation frames → ${frameIndex} video frames`);
-        }
-        onProgress?.(currentFrame + 1, frames.length);
-
-        // Move to next frame
-        currentFrame++;
-
-        // Continue processing
-        processNextFrame();
-      };
-
-      // Start processing
-      processNextFrame();
-    });
+    // The video ends with the last captured frame: repeat it, so that it is shown for its full
+    // duration. An unchanged canvas is not captured again, hence the redrawing.
+    ctx.drawImage(ctx.canvas, 0, 0);
+    requestFrame();
+    // Large frames take a while to arrive at the recorder
+    await sleep(500);
   }
 
   /**

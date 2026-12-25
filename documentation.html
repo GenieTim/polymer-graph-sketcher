@@ -208,12 +208,7 @@ svg { z-index: 99; position: fixed; border: 0px; top: 0px; right: 0; }
       <li>Side-chain angle randomness: Add variability to side chain angles</li>
     </ul>
     <h3 id="tools"><a class="anchor" aria-hidden="true" tabindex="-1" href="#tools"><span class="octicon octicon-link"></span></a>Tools</h3>
-    <blockquote>
-      <p>
-        [!WARNING]<br>Many of these tools are non-reversible, as implemented currently.
-        Be sure to export your graph beforehand to have a backup.
-      </p>
-    </blockquote>
+    <p>These tools can be undone like any other change (<code>Ctrl/Cmd + z</code>).</p>
     <ul>
       <li>Remove duplicate edges: Eliminate any edges between the same two nodes in the graph</li>
       <li>Remove self-edges: Remove any edges that connect a node to itself</li>
@@ -222,7 +217,7 @@ svg { z-index: 99; position: fixed; border: 0px; top: 0px; right: 0; }
       <li>Remove bifunctional nodes: Remove nodes that have exactly two connections, merge these two connections to one</li>
       <li>Merge connection by edge color: Combine edges of the same color</li>
       <li>Select vertices with stroke: Select nodes based on their outline color</li>
-      <li>Disable PBC: Toggle periodic boundary conditions</li>
+      <li>Disable PBC: Turn off the periodic boundary conditions. This also applies to the simulation tools: force balance and position equilibration then use the direct distances between nodes, and nodes stay in the box rather than wrapping around to the other side</li>
     </ul>
     <h3 id="auto-save-and-state-persistence"><a class="anchor" aria-hidden="true" tabindex="-1" href="#auto-save-and-state-persistence"><span class="octicon octicon-link"></span></a>Auto-Save and State Persistence</h3>
     <p>The application automatically saves your work to your browser's local storage:</p>
@@ -242,25 +237,24 @@ svg { z-index: 99; position: fixed; border: 0px; top: 0px; right: 0; }
     <p>These tools and settings allow for the creation of complex polymer graphs, from simple linear chains to branched structures with side chains. The various export options ensure that your work can be saved and used in different formats as needed.</p>
     <p>The import of the JSON file is offered at the bottom of the tools.</p>
     <h3 id="movie-recording"><a class="anchor" aria-hidden="true" tabindex="-1" href="#movie-recording"><span class="octicon octicon-link"></span></a>Movie Recording</h3>
-    <p>Create animated movies of your graph construction and simulation processes.</p>
-    <p>The Movie Recording feature allows you to:</p>
-    <ol>
-      <li><strong>Record Edge Additions</strong>: Capture edges as you add them, then generate smooth animations showing the graph being built</li>
-      <li><strong>Animate Simulations</strong>: Record force balance or position equilibration steps at a controlled speed</li>
-      <li><strong>Create Combined Movies</strong>: Combine multiple animation types into a single video</li>
-    </ol>
+    <p>Create stop-motion movies: capture states of your graph one after the other, and export them as a video with smooth transitions in between.</p>
     <h4 id="how-to-use"><a class="anchor" aria-hidden="true" tabindex="-1" href="#how-to-use"><span class="octicon octicon-link"></span></a>How to Use</h4>
     <ol>
-      <li>Open the "Movie Recording" accordion section in the controls</li>
-      <li>Choose your animation type:
+      <li>Open the "Movie Recording" section in the controls and click "Start Recording"</li>
+      <li>Click "Capture Frame", or press <code>f</code>, to capture the current state of the graph</li>
+      <li>Set the "Duration per frame", i.e., how long the transition <em>to</em> the next captured frame takes. It can be different for each capture; the last captured frame is also shown for its duration at the end</li>
+      <li>Change the graph, and capture again. Repeat steps 3 and 4 as often as you like; "Remove Last" discards the latest capture</li>
+      <li>Click "Stop Recording"</li>
+      <li>Choose how to create the movie:
         <ul>
-          <li><strong>Edge Addition</strong>: Click "Start Recording Edges", add edges in your graph, then "Stop Recording". Adjust duration and create the movie.</li>
-          <li><strong>Simulation</strong>: Select nodes, configure simulation parameters, and create a simulation movie</li>
-          <li><strong>Combined</strong>: Create movies with both edge additions and simulation steps</li>
+          <li><strong>Interpolate between frames</strong>: If enabled, nodes move smoothly from one capture to the next, while added edges and arrows grow and removed ones shrink. If disabled, each capture is shown as a static image for its duration</li>
+          <li><strong>Interpolation of positions</strong>: With "Linear", nodes move on straight paths. With "Cubic", they follow smooth curves (Catmull-Rom splines) through all captured positions, without abrupt changes of direction; this needs at least three captures</li>
+          <li><strong>Movie resolution</strong>: Full HD, 1440p or 4K (default). The canvas is scaled to fit into this resolution, keeping its aspect ratio</li>
         </ul>
       </li>
-      <li>Movies are automatically downloaded as WebM video files</li>
+      <li>Click "Create Stop-Motion Movie". Encoding takes as long as the movie itself; keep the tab open and visible meanwhile. The movie is then downloaded as a WebM video file</li>
     </ol>
+    <p>To animate a simulation, capture a frame, run some force balance or position equilibration steps (see <a href="#tools">Tools</a>), and capture again.</p>
     <h2 id="keyboard-shortcuts"><a class="anchor" aria-hidden="true" tabindex="-1" href="#keyboard-shortcuts"><span class="octicon octicon-link"></span></a>Keyboard Shortcuts</h2>
     <p>The Polymer Graph Sketcher supports the following keyboard shortcuts for quick access to various functions:</p>
     <h3 id="general-actions"><a class="anchor" aria-hidden="true" tabindex="-1" href="#general-actions"><span class="octicon octicon-link"></span></a>General Actions</h3>

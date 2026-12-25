@@ -13,7 +13,7 @@
     crossorigin="anonymous"></script>
   <style>body{width:100vw;height:100vh;margin:0;padding:0}.main-content{flex-direction:column;justify-content:center;min-height:90vh;display:flex}</style>
 
-  <script type="module" crossorigin src="./assets/index-BA9hAS8H.js"></script>
+  <script type="module" crossorigin src="./assets/index-li8EJy1H.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/index-DblMlOpV.css">
 </head>
 
@@ -181,11 +181,11 @@
             </div>
             <div class="row">
               <div class="col">
-                <label for="backgroundColor" class="form-label redraw-onchange">Background color:</label>
+                <label for="backgroundColor" class="form-label">Background color:</label>
                 <input type="color" id="backgroundColor" class="form-control form-control-color" value="#ffffff">
               </div>
               <div class="col">
-                <label for="borderColor" class="form-label redraw-onchange">Border color:</label>
+                <label for="borderColor" class="form-label">Border color:</label>
                 <input type="color" id="borderColor" class="form-control form-control-color" value="#000000">
               </div>
             </div>
@@ -262,7 +262,7 @@
           <div class="accordion-body">
             <div class="row">
               <div class="col">
-                <p>Careful: the following tools may not provide an undo method.</p>
+                <p>These tools affect the selected vertices or the whole graph. Like other changes, they can be undone.</p>
               </div>
             </div>
             <div class="row">
@@ -369,11 +369,30 @@
                 </div>
 
                 <div class="mb-2 form-check">
-                  <input type="checkbox" id="stopMotionInterpolate" class="form-check-input" checked>
+                  <input type="checkbox" id="stopMotionInterpolate" class="form-check-input" autocomplete="off" checked>
                   <label for="stopMotionInterpolate" class="form-check-label small">
                     Interpolate between frames
                   </label>
                   <small class="text-muted d-block">When enabled, smoothly animates nodes, edges, and arrows between captures. When disabled, displays each capture as a static frame.</small>
+                </div>
+
+                <div class="mb-2">
+                  <label for="interpolationMode" class="form-label small">Interpolation of positions:</label>
+                  <select id="interpolationMode" class="form-select form-select-sm" autocomplete="off">
+                    <option value="linear" selected>Linear (straight paths)</option>
+                    <option value="cubic">Cubic (smooth curves, Catmull-Rom)</option>
+                  </select>
+                  <small class="text-muted">Cubic moves the nodes along smooth curves through all captured positions. It needs at least three captures to differ from linear.</small>
+                </div>
+
+                <div class="mb-2">
+                  <label for="movieResolution" class="form-label small">Movie resolution:</label>
+                  <select id="movieResolution" class="form-select form-select-sm" autocomplete="off">
+                    <option value="1080p">Full HD (1920×1080)</option>
+                    <option value="1440p">1440p (2560×1440)</option>
+                    <option value="2160p" selected>4K (3840×2160)</option>
+                  </select>
+                  <small class="text-muted">The canvas is scaled to fit, keeping its aspect ratio. Choose a lower resolution if the movie stutters.</small>
                 </div>
 
                 <button type="button" class="btn btn-primary btn-sm w-100 mb-2" id="createStopMotionMovieBtn">
@@ -386,7 +405,7 @@
               </div>
             </div>
 
-            <div id="movieStatus" class="alert alert-secondary mt-3" role="alert" style="display: none;">
+            <div id="movieRecordingStatus" class="alert alert-secondary mt-3" role="alert" style="display: none;">
               Status updates will appear here...
             </div>
           </div>

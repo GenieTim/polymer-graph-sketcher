@@ -10,15 +10,26 @@ interface DrawingState {
   currentYOffset: number;
   currentRotationRad: number;
   lastElement: SVGElement;
+  group: SVGGElement | null;
 }
 
+/** Makes the ids of clip paths unique, also among several SVGs in the same page */
+let clipPathCounter = 0;
+
 type StyleMap = Record<string, string>;
+
+/**
+ * Programs like Inkscape do not know the CSS colour `transparent`, and draw it in black
+ */
+function toSVGPaint(color: string): string {
+  return color === "transparent" ? "none" : color;
+}
 
 export class SVGCanvasRenderingContext2D implements CanvasRenderingContext2D {
   private svg: SVGSVGElement;
   private lastElement: SVGElement;
   private currentGroup: SVGGElement | null = null;
-  private prevState: DrawingState | null = null;
+  private savedStates: DrawingState[] = [];
   /** The points of the current path, and the elements created for its lines */
   private pathPoints: Point[] = [];
   private pathLines: SVGElement[] = [];
@@ -204,7 +215,10 @@ export class SVGCanvasRenderingContext2D implements CanvasRenderingContext2D {
   }
 
   private addStyles(newStyle: string) {
-    if (this.lastElement) {
+    // Lines are styled when they are created. Once a zig zag line has restored the
+    // state, the last element is a container, which must not get the line's style.
+    const isContainer = this.lastElement === this.svg || this.lastElement === this.currentGroup;
+    if (this.lastElement && !isContainer) {
       const prevStyle = this.lastElement.getAttribute("style");
       const newStyleMap = this.parseStyles(newStyle);
       if (prevStyle) {
@@ -242,27 +256,23 @@ export class SVGCanvasRenderingContext2D implements CanvasRenderingContext2D {
   }
 
   restore(): void {
-    if (this.prevState) {
-      this.fillStyle = this.prevState.fillStyle;
-      this.strokeStyle = this.prevState.strokeStyle;
-      this.lineWidth = this.prevState.lineWidth;
-      this.currentX = this.prevState.currentX;
-      this.currentY = this.prevState.currentY;
-      this.lastElement = this.prevState.lastElement;
-      this.currentXOffset = this.prevState.currentXOffset;
-      this.currentYOffset = this.prevState.currentYOffset;
-      this.currentRotationRad = this.prevState.currentRotationRad;
-      this.prevState = null;
-      this.currentGroup = null;
-    } else {
+    const state = this.savedStates.pop();
+    if (!state) {
       throw new Error("No state to restore.");
     }
+    this.fillStyle = state.fillStyle;
+    this.strokeStyle = state.strokeStyle;
+    this.lineWidth = state.lineWidth;
+    this.currentX = state.currentX;
+    this.currentY = state.currentY;
+    this.lastElement = state.lastElement;
+    this.currentXOffset = state.currentXOffset;
+    this.currentYOffset = state.currentYOffset;
+    this.currentRotationRad = state.currentRotationRad;
+    this.currentGroup = state.group;
   }
   save(): void {
-    if (this.prevState) {
-      throw new Error("Only one state can be saved at a time.");
-    }
-    this.prevState = {
+    this.savedStates.push({
       fillStyle: this.fillStyle,
       strokeStyle: this.strokeStyle,
       lineWidth: this.lineWidth,
@@ -272,10 +282,11 @@ export class SVGCanvasRenderingContext2D implements CanvasRenderingContext2D {
       currentXOffset: this.currentXOffset,
       currentYOffset: this.currentYOffset,
       currentRotationRad: this.currentRotationRad,
-    };
+      group: this.currentGroup,
+    });
     // create a new group element to save all subsequent elements to
     const group = document.createElementNS("http://www.w3.org/2000/svg", "g");
-    this.svg.appendChild(group);
+    (this.currentGroup ?? this.svg).appendChild(group);
     this.lastElement = group;
     this.currentGroup = group;
   }
@@ -288,10 +299,10 @@ export class SVGCanvasRenderingContext2D implements CanvasRenderingContext2D {
       "stroke-linecap": this.lineCap || "butt",
     };
     if (fill && this.fillStyle) {
-      styles["fill"] = this.fillStyle.toString();
+      styles["fill"] = toSVGPaint(this.fillStyle.toString());
     }
     if (stroke && this.strokeStyle) {
-      styles["stroke"] = this.strokeStyle.toString();
+      styles["stroke"] = toSVGPaint(this.strokeStyle.toString());
     }
     return this.styleMapToString(styles);
   }
@@ -301,6 +312,19 @@ export class SVGCanvasRenderingContext2D implements CanvasRenderingContext2D {
   // Method to get the SVG element
   getSVG(): SVGSVGElement {
     return this.svg;
+  }
+
+  /**
+   * Get the SVG as markup, displayed at the given size. The coordinates, i.e. the viewBox, stay as they are.
+   *
+   * @param width - The width with an optional unit, e.g. `170mm`
+   * @param height - The height with an optional unit
+   */
+  toMarkup(width: string, height: string): string {
+    const svg = this.svg.cloneNode(true) as SVGSVGElement;
+    svg.setAttribute("width", width);
+    svg.setAttribute("height", height);
+    return new XMLSerializer().serializeToString(svg);
   }
 
   // Placeholder properties and methods to satisfy the CanvasRenderingContext2D interface
@@ -331,8 +355,21 @@ export class SVGCanvasRenderingContext2D implements CanvasRenderingContext2D {
   ): void {
     throw new Error("Method not implemented.");
   }
-  clip(_path?: unknown, _fillRule?: unknown): void {
-    throw new Error("Method not implemented.");
+  /**
+   * Clip everything drawn until the next `restore()` to the rectangle created last.
+   * Only supported after `save()`, and for paths that consist of one rectangle.
+   */
+  clip(path?: unknown, fillRule?: unknown): void {
+    const rect = this.lastElement;
+    if (path || fillRule || !this.currentGroup || rect.tagName.toLowerCase() !== "rect") {
+      throw new Error("Only clipping to a rectangle, after save(), is implemented.");
+    }
+    const clipPath = document.createElementNS("http://www.w3.org/2000/svg", "clipPath");
+    clipPath.setAttribute("id", `polymer-graph-clip-${++clipPathCounter}`);
+    this.svg.insertBefore(clipPath, this.svg.firstChild);
+    clipPath.appendChild(rect); // moves it, so that it is not visible itself
+    this.currentGroup.setAttribute("clip-path", `url(#${clipPath.getAttribute("id")})`);
+    this.lastElement = this.currentGroup;
   }
   isPointInPath(
     _path: unknown,

@@ -1,5 +1,6 @@
 import { Point } from "../models/Point";
 import { GlobalSettings } from "../utils/GlobalSettings";
+import { getPeriodicSegments } from "../utils/PeriodicBoundaryConditions";
 import { Drawable } from "./Drawable";
 
 /**
@@ -127,48 +128,62 @@ export class ArrowLine implements Drawable {
     ctx.restore();
   }
 
+  /**
+   * Get the arrows that are actually drawn: if the way across periodic boundaries is
+   * shorter, these are two arrows to the boundary instead of this one
+   */
+  private getImages(): ArrowLine[] {
+    const segments = getPeriodicSegments(this.from, this.to);
+    if (segments.length === 1) {
+      return [this];
+    }
+    const [[from, toImage], [to, fromImage]] = segments;
+    return [
+      new ArrowLine(
+        from,
+        toImage,
+        this.color,
+        this.lineWidth,
+        this.headAtStart,
+        this.headAtEnd,
+        this.offset,
+        this.nodeRadiusFrom,
+        this.nodeRadiusTo
+      ),
+      new ArrowLine(
+        to,
+        fromImage,
+        this.color,
+        this.lineWidth,
+        this.headAtEnd,
+        this.headAtStart,
+        -this.offset, // the same side, seen from the other end
+        this.nodeRadiusTo,
+        this.nodeRadiusFrom
+      ),
+    ];
+  }
+
+  /**
+   * Get the straight lines that this arrow is drawn along, considering its offset and
+   * periodic boundaries. Empty if there is no space for an arrow.
+   */
+  getDrawnSegments(): [Point, Point][] {
+    return this.getImages().flatMap((image): [Point, Point][] => {
+      const geometry = image.getGeometry();
+      return geometry ? [[geometry.start, geometry.end]] : [];
+    });
+  }
+
+  /** Distance from the centre of the line up to which it is visible */
+  get visibleHalfWidth(): number {
+    return this.lineWidth / 2;
+  }
+
   draw(ctx: CanvasRenderingContext2D): void {
-    const settings = GlobalSettings.instance;
-
-    // Handle periodic boundary conditions if needed
-    const dx = this.to.x - this.from.x;
-    const dy = this.to.y - this.from.y;
-    const yPBC = Math.abs(dy) > 0.5001 * settings.canvasSize.y;
-    const xPBC = Math.abs(dx) > 0.5001 * settings.canvasSize.x;
-
-    if ((yPBC || xPBC) && !settings.disablePBC) {
-      // Draw two arrows to the boundary
-      [
-        new ArrowLine(
-          new Point(this.from.x, this.from.y),
-          new Point(
-            this.to.x + settings.canvasSize.x * (xPBC ? (dx < 0 ? 1 : -1) : 0),
-            this.to.y + settings.canvasSize.y * (yPBC ? (dy < 0 ? 1 : -1) : 0)
-          ),
-          this.color,
-          this.lineWidth,
-          this.headAtStart,
-          this.headAtEnd,
-          this.offset,
-          this.nodeRadiusFrom,
-          this.nodeRadiusTo
-        ),
-        new ArrowLine(
-          new Point(this.to.x, this.to.y),
-          new Point(
-            this.from.x +
-              settings.canvasSize.x * (xPBC ? (dx < 0 ? -1 : 1) : 0),
-            this.from.y + settings.canvasSize.y * (yPBC ? (dy < 0 ? -1 : 1) : 0)
-          ),
-          this.color,
-          this.lineWidth,
-          this.headAtEnd,
-          this.headAtStart,
-          -this.offset, // the same side, seen from the other end
-          this.nodeRadiusTo,
-          this.nodeRadiusFrom
-        ),
-      ].forEach((arrow) => arrow.draw(ctx));
+    const images = this.getImages();
+    if (images.length > 1) {
+      images.forEach((arrow) => arrow.draw(ctx));
       return;
     }
 

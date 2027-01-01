@@ -105,9 +105,8 @@ describe('Movie settings', () => {
       });
     });
 
-    it('should create movies in the chosen resolution, regardless of the image scale factor', async () => {
+    it('should create movies in the chosen resolution', async () => {
       createTestGraph(container);
-      settings.imageScaleFactor = 10;
       settings.movieResolution = FULL_HD;
       const movie = container.get<MovieFacade>('movie');
       movie.startStopMotionRecording();
@@ -120,7 +119,6 @@ describe('Movie settings', () => {
 
       const videoCanvas = captureStream.mock.contexts[0] as HTMLCanvasElement;
       expect([videoCanvas.width, videoCanvas.height]).toEqual([1920, 1036]);
-      expect(settings.imageScaleFactor).toBe(10);
       expect(canvasFacade.getDimensions()).toEqual({ width: 825, height: 445 });
     });
   });
@@ -146,7 +144,7 @@ describe('Movie settings', () => {
     });
 
     it('should support the resolution in GlobalSettings.fromJSON', () => {
-      const json = { canvasSize: { x: 800, y: 600 }, backgroundColor: '#ffffff', imageScaleFactor: 10 };
+      const json = { canvasSize: { x: 800, y: 600 }, backgroundColor: '#ffffff' };
       expect(GlobalSettings.fromJSON({ ...json, movieResolution: '1440p' }).movieResolution).toBe(QHD);
       expect(GlobalSettings.fromJSON({ ...json, movieResolution: '8k' }).movieResolution).toBe(DEFAULT_MOVIE_RESOLUTION);
       expect(GlobalSettings.fromJSON(json).movieResolution).toBe(DEFAULT_MOVIE_RESOLUTION);

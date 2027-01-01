@@ -13,13 +13,10 @@ test.describe('Stop-Motion Movie Creation (E2E)', () => {
     await page.goto('/');
     await page.waitForLoadState('networkidle');
     
-    // Expand the Movie Recording accordion to make stop-motion controls visible
-    const movieRecordingAccordion = page.locator('button[data-bs-target="#movieRecordingCollapse"]');
-    if (await movieRecordingAccordion.isVisible()) {
-      await movieRecordingAccordion.click();
-      // Wait for accordion to expand
-      await page.waitForSelector('#movieRecordingCollapse.show', { timeout: 2000 });
-    }
+    await page.click('#startBlankButton');
+    await page.locator('.menu-toggle', { hasText: 'Tools' }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Record movie' }).click();
+    await expect(page.locator('#movie-panel')).toBeVisible();
   });
 
   test('should create movie with actual rendered frames', async () => {
@@ -27,7 +24,7 @@ test.describe('Stop-Motion Movie Creation (E2E)', () => {
     await page.keyboard.press('v');
     
     // Click on canvas to add vertices
-    const canvas = page.locator('canvas');
+    const canvas = page.locator('#canvas');
     await canvas.click({ position: { x: 100, y: 100 } });
     await canvas.click({ position: { x: 200, y: 200 } });
     await canvas.click({ position: { x: 300, y: 150 } });
@@ -93,7 +90,7 @@ test.describe('Stop-Motion Movie Creation (E2E)', () => {
     // Capture 5 frames
     for (let i = 0; i < 5; i++) {
       // Add a vertex to make a change
-      const canvas = page.locator('canvas');
+      const canvas = page.locator('#canvas');
       await canvas.click({ position: { x: 100 + i * 100, y: 200 } });
       await page.click('#captureFrameBtn');
     }
@@ -119,7 +116,7 @@ test.describe('Stop-Motion Movie Creation (E2E)', () => {
     await page.click('#startStopMotionBtn');
 
     // Capture initial state
-    const canvas = page.locator('canvas');
+    const canvas = page.locator('#canvas');
     await canvas.click({ position: { x: 200, y: 200 } });
     await page.click('#captureFrameBtn');
 
@@ -131,33 +128,12 @@ test.describe('Stop-Motion Movie Creation (E2E)', () => {
       return Array.from(imageData.data);
     });
 
-    // Expand Vertex Settings accordion to access fill color input
-    const vertexSettingsAccordion = page.locator('button[data-bs-target="#vertexSettingsCollapse"]');
-    await vertexSettingsAccordion.click();
-    await page.waitForSelector('#vertexSettingsCollapse.show', { timeout: 2000 });
-
-    // Make significant changes: add multiple vertices with different colors
+    // Make significant changes: a larger vertex, and multiple ones with different colors
+    await page.fill('input#vertexRadius', '12');
     await page.fill('input#nodeFillColor', '#ff0000'); // Red
-    
-    // Collapse Vertex Settings and re-open Movie Recording accordion
-    await vertexSettingsAccordion.click();
-    await page.waitForSelector('#vertexSettingsCollapse:not(.show)', { timeout: 2000 });
-    const movieRecordingAccordion = page.locator('button[data-bs-target="#movieRecordingCollapse"]');
-    await movieRecordingAccordion.click();
-    await page.waitForSelector('#movieRecordingCollapse.show', { timeout: 2000 });
-    
     await canvas.click({ position: { x: 400, y: 300 } });
     
-    // Change color again - need to reopen vertex settings
-    await vertexSettingsAccordion.click();
-    await page.waitForSelector('#vertexSettingsCollapse.show', { timeout: 2000 });
     await page.fill('input#nodeFillColor', '#00ff00'); // Green
-    
-    // Close and reopen movie recording again
-    await vertexSettingsAccordion.click();
-    await movieRecordingAccordion.click();
-    await page.waitForSelector('#movieRecordingCollapse.show', { timeout: 2000 });
-    
     await canvas.click({ position: { x: 600, y: 400 } });
 
     await page.click('#captureFrameBtn');

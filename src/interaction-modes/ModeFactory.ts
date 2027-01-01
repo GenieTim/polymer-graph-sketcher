@@ -3,14 +3,11 @@ import { VertexMode } from "./VertexMode";
 import { EdgeMode } from "./EdgeMode";
 import { ArrowMode } from "./ArrowMode";
 import { SelectMode } from "./SelectMode";
-import { SelectChainsMode } from "./SelectChainsMode";
-import { DeleteVertexMode } from "./DeleteVertexMode";
-import { DeleteEdgeMode } from "./DeleteEdgeMode";
-import { DeleteArrowMode } from "./DeleteArrowMode";
+import { EraserMode } from "./EraserMode";
 import { RandomWalkMode } from "./RandomWalkMode";
 import { Point } from "../models";
 import { Container } from "../core/Container";
-import { UIFacade } from "../facades/UIFacade";
+import { Observable } from "../core/Observable";
 
 /**
  * Factory for creating and managing interaction modes
@@ -19,6 +16,8 @@ import { UIFacade } from "../facades/UIFacade";
 export class InteractionModeFactory {
   private modes = new Map<string, InteractionMode>();
   private currentMode: InteractionMode | null = null;
+  /** Notifies with the name of the new mode whenever it was set */
+  readonly changes = new Observable<string>();
 
   constructor(
     nodeCounter: { value: number },
@@ -27,28 +26,23 @@ export class InteractionModeFactory {
     doRandomWalk: (startPoint: Point) => any,
     container: Container
   ) {
-    const uiFacade = container.get<UIFacade>("ui");
-    
     // Register all available modes
-    this.modes.set("vertex", new VertexMode(nodeCounter, uiFacade));
-    this.modes.set("edge", new EdgeMode(graph, selection, uiFacade, container));
-    this.modes.set("arrow", new ArrowMode(graph, selection, uiFacade, container));
+    this.modes.set("vertex", new VertexMode(nodeCounter, graph, container));
+    this.modes.set("edge", new EdgeMode(graph, selection, container));
+    this.modes.set("arrow", new ArrowMode(graph, selection, container));
     this.modes.set("select", new SelectMode(graph, selection, container));
-    this.modes.set("select_chains", new SelectChainsMode(graph));
-    this.modes.set("delete_vertex", new DeleteVertexMode(graph));
-    this.modes.set("delete_edge", new DeleteEdgeMode(graph, selection));
-    this.modes.set("delete_arrow", new DeleteArrowMode(graph, selection));
-    this.modes.set("random_walk", new RandomWalkMode(nodeCounter, doRandomWalk, uiFacade));
+    this.modes.set("eraser", new EraserMode(graph, container));
+    this.modes.set("random_walk", new RandomWalkMode(nodeCounter, doRandomWalk));
 
     // Initial mode
     this.setCurrentMode("vertex");
   }
 
   /**
-   * Get a mode by name
+   * Whether the mode with this name is the active one
    */
-  getMode(name: string): InteractionMode | null {
-    return this.modes.get(name) || null;
+  isCurrent(name: string): boolean {
+    return this.currentMode !== null && this.currentMode === this.modes.get(name);
   }
 
   /**
@@ -74,6 +68,7 @@ export class InteractionModeFactory {
       this.currentMode.onEnter();
     }
 
+    this.changes.notify(name);
     return true;
   }
 
@@ -82,19 +77,5 @@ export class InteractionModeFactory {
    */
   getCurrentMode(): InteractionMode | null {
     return this.currentMode;
-  }
-
-  /**
-   * Get all available mode names
-   */
-  getAvailableModes(): string[] {
-    return Array.from(this.modes.keys());
-  }
-
-  /**
-   * Get a specific mode instance (for setting callbacks, etc.)
-   */
-  getModeInstance<T extends InteractionMode>(name: string): T | null {
-    return this.modes.get(name) as T || null;
   }
 }

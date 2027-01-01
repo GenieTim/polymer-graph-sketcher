@@ -1,9 +1,8 @@
 import { Action } from "./Action";
-import { Node } from "../models";
 import { Selectable, selection } from "../services/SelectionService";
 
 /**
- * Action that removes specific nodes from the current selection.
+ * Action that removes specific items (nodes, edges or arrows) from the current selection.
  * This action tracks the previous selection state to enable undoing the unselection.
  */
 export class UnselectNodesAction implements Action {
@@ -15,15 +14,14 @@ export class UnselectNodesAction implements Action {
   /**
    * Creates a new UnselectNodesAction.
    *
-   * @param affectedNodes - The nodes to be removed from the current selection
+   * @param affectedNodes - The items to be removed from the current selection
    */
-  constructor(private affectedNodes: Node[]) {
+  constructor(private affectedNodes: Selectable[]) {
     this.affectedNodes.forEach((node) => {
       if (!this.previousSelectedNodes.includes(node)) {
-        console.warn("Trying to unselect a node that is not selected");
+        console.warn("Trying to unselect an item that is not selected");
       }
     });
-    console.log("Unselecting nodes:", this.affectedNodes);
   }
 
   /**
@@ -32,7 +30,7 @@ export class UnselectNodesAction implements Action {
   do(): void {
     selection.setSelectedItems(
       this.previousSelectedNodes.filter(
-        (node) => !(node instanceof Node && this.affectedNodes.includes(node))
+        (item) => !this.affectedNodes.includes(item)
       )
     );
   }

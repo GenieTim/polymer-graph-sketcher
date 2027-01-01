@@ -1,10 +1,9 @@
 import { Action } from "./Action";
-import { Node } from "../models";
 import { Selectable, selection } from "../services/SelectionService";
 
 /**
- * Action that selects one or more nodes in the graph.
- * This action can either add nodes to the current selection or replace the current selection entirely.
+ * Action that selects one or more items of the graph: nodes, edges or arrows.
+ * This action can either add them to the current selection or replace the current selection entirely.
  */
 export class SelectNodesAction implements Action {
   /**
@@ -15,14 +14,20 @@ export class SelectNodesAction implements Action {
   /**
    * Creates a new SelectNodesAction
    *
-   * @param affectedNodes - The nodes to be selected
+   * @param affectedNodes - The items to be selected
    * @param clearSelection - If true, replaces the current selection with the affected nodes.
    *                         If false, adds the affected nodes to the current selection.
    */
   constructor(
-    private affectedNodes: Node[],
+    private affectedNodes: Selectable[],
     private clearSelection = false
   ) {}
+
+  hasEffect(): boolean {
+    return this.clearSelection
+      ? !selection.hasExactly(this.affectedNodes)
+      : !selection.hasItems(this.affectedNodes);
+  }
 
   /**
    * Performs the selection action by either adding the affected nodes to the current selection

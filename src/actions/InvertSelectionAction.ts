@@ -20,12 +20,17 @@ export class InvertSelectionAction implements Action {
     private previousSelectedNodes: Selectable[] = selection.getSelectedItems()
   ) {}
 
+  hasEffect(): boolean {
+    return graph.getNrOfNodes() > 0;
+  }
+
   /**
    * Performs the invert selection action by toggling the selection state of all nodes in the graph.
    * This selects all previously unselected nodes and unselects all previously selected nodes.
+   * Selected edges and arrows are unselected, too: it is the nodes that make up the selection.
    */
   do() {
-    selection.toggleItems(graph.getAllNodes());
+    selection.setSelectedItems(graph.getAllNodes().filter((node) => !selection.hasItem(node)));
   }
 
   /**

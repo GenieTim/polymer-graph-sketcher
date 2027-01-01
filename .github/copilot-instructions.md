@@ -139,8 +139,8 @@ Run tests with:
 
 ### Selection System
 - `SelectionService` manages selected nodes
-- Only nodes can be selected (not edges directly)
-- Edges are selected via their connected nodes
+- Nodes, edges and arrows can be selected directly
+- Edges and arrows between selected nodes count as selected, see `SelectionService.getEffectiveItems`
 - Selection affects property updates and operations
 
 ### Undo/Redo System
@@ -160,8 +160,7 @@ Run tests with:
 2. **New Interaction Mode:**
    - Create a class implementing `InteractionMode` in `src/interaction-modes/`
    - Register it in `ModeFactory`
-   - Add keyboard shortcut in `KeyboardController`
-   - Add UI button in `UIController`
+   - Register a command (`CommandRegistry`): menus, the tool bar and keyboard shortcuts are generated from it
 
 3. **New Rendering Element:**
    - Implement the `Drawable` interface in `src/rendering/`

@@ -17,7 +17,7 @@ export class Arrow {
     fromId: number,
     toId: number,
     id: number,
-    color: string = "#000",
+    color: string = "#000000",
     width: number = 2,
     headAtStart: boolean = false,
     headAtEnd: boolean = true

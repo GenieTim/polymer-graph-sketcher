@@ -10,7 +10,7 @@ export class Edge {
     toId: number,
     id: number,
     weight: number = 1,
-    color: string = "#000"
+    color: string = "#000000"
   ) {
     this.fromId = fromId;
     this.toId = toId;

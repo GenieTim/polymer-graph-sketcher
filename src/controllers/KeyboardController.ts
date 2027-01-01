@@ -1,10 +1,11 @@
-import { UIFacade } from "../facades/UIFacade";
 import { Container } from "../core/Container";
+import type { CommandRegistry } from "../core/CommandRegistry";
+import { dismissTopLayer, isLayerCapturingKeys } from "../ui/layers";
+import { findCommandByKey } from "../ui/shortcuts";
 import type { GlobalSettings } from "../utils/GlobalSettings";
 
 /**
- * Controller for keyboard shortcuts
- * Handles global keyboard events
+ * Controller for keyboard shortcuts: runs the command that a key press belongs to
  */
 export class KeyboardController {
   private container: Container;
@@ -17,142 +18,63 @@ export class KeyboardController {
    * Attach keyboard event listeners
    */
   attachEventListeners(): void {
-    document.addEventListener("keydown", this.handleKeyDown.bind(this));
+    document.addEventListener("keydown", this.handleKeyDown);
   }
 
   /**
    * Handle keyboard events
    */
-  private handleKeyDown(event: KeyboardEvent): void {
-    if (
-      this.isEditingInput(event) ||
-      this.container.get<GlobalSettings>("settings").isScaled // an export is running
-    ) {
+  private handleKeyDown = (event: KeyboardEvent): void => {
+    const isInDialog = event.target instanceof Element && event.target.closest(".modal") !== null;
+    if (event.defaultPrevented || isInDialog || this.isEditingInput(event)) {
       return;
     }
-
-    const actionManager = this.container.get<any>("actionManager");
-    const modeFactory = this.container.get<any>("modeFactory");
-    const ClearSelectionAction = this.container.get<any>(
-      "ClearSelectionAction"
-    );
-    const SelectAllNodesAction = this.container.get<any>(
-      "SelectAllNodesAction"
-    );
-    const InvertSelectionAction = this.container.get<any>(
-      "InvertSelectionAction"
-    );
-    const DeleteNodesAction = this.container.get<any>("DeleteNodesAction");
-    const selection = this.container.get<any>("selection");
-    const Node = this.container.get<any>("Node");
-    const ui = this.container.get<UIFacade>("ui");
-
-    // Ctrl/Cmd shortcuts
-    if (event.ctrlKey || event.metaKey) {
-      // With Shift, browsers report either "z" or "Z", depending on the platform
-      const key = event.key.toLowerCase();
-
-      // Undo: Ctrl/Cmd + Z (without Shift)
-      if (key === "z" && !event.shiftKey) {
-        event.preventDefault();
-        actionManager.undo();
-        return;
-      }
-
-      // Redo: Ctrl/Cmd + Shift + Z OR Ctrl/Cmd + Y
-      if ((key === "z" && event.shiftKey) || key === "y") {
-        event.preventDefault();
-        actionManager.redo();
-        return;
-      }
-
-      // Save: Ctrl/Cmd + S
-      if (key === "s") {
-        event.preventDefault();
-        ui.getElement("saveImageButton")?.click();
-        ui.getElement("exportGraphButton")?.click();
-        return;
-      }
-
-      return; // Don't process other Ctrl/Cmd shortcuts
+    if (event.key === "Escape" && this.leave(event)) {
+      event.preventDefault();
+      return;
     }
-
-    // Shift key shortcuts (without Ctrl/Cmd/Alt)
-    if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      this.preventTypeToSelect(event);
-      switch (event.key) {
-        case "A":
-          modeFactory.setCurrentMode("arrow");
-          this.updateModeUI("arrow");
-          break;
-      }
-      return; // Don't process other Shift shortcuts
+    if (isLayerCapturingKeys()) {
+      return;
     }
+    this.preventTypeToSelect(event);
 
-    // Plain key shortcuts (without modifiers)
-    if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
-      this.preventTypeToSelect(event);
-      switch (event.key) {
-        // Selection shortcuts
-        case "a":
-          actionManager.addAction(new SelectAllNodesAction());
-          break;
-        case "c":
-        case "Escape":
-          actionManager.addAction(new ClearSelectionAction());
-          break;
-        case "i":
-          actionManager.addAction(new InvertSelectionAction());
-          break;
-        case "Backspace":
-        case "Delete":
-          if (!selection.empty) {
-            actionManager.addAction(
-              new DeleteNodesAction(selection.getItemsOfClass(Node))
-            );
-          }
-          break;
-
-        // Mode shortcuts
-        case "v":
-          modeFactory.setCurrentMode("vertex");
-          this.updateModeUI("vertex");
-          break;
-        case "e":
-          modeFactory.setCurrentMode("edge");
-          this.updateModeUI("edge");
-          break;
-        case "s":
-          modeFactory.setCurrentMode("select");
-          this.updateModeUI("select");
-          break;
-        case "d":
-          modeFactory.setCurrentMode("delete_vertex");
-          this.updateModeUI("delete_vertex");
-          break;
-        case "l":
-          modeFactory.setCurrentMode("delete_edge");
-          this.updateModeUI("delete_edge");
-          break;
-        case "w":
-          modeFactory.setCurrentMode("delete_arrow");
-          this.updateModeUI("delete_arrow");
-          break;
-        case "h":
-          modeFactory.setCurrentMode("select_chains");
-          this.updateModeUI("select_chains");
-          break;
-        case "r":
-          modeFactory.setCurrentMode("random_walk");
-          this.updateModeUI("random_walk");
-          break;
-
-        // Stop-motion frame capture shortcut
-        case "f":
-          (ui.getElement("captureFrameBtn") as HTMLButtonElement).click();
-          break;
-      }
+    const commands = this.container.get<CommandRegistry>("commands");
+    const command = findCommandByKey(commands, event);
+    if (!command) {
+      return;
     }
+    if (!commands.isEnabled(command.id) && this.isUsefulInBrowser(event)) {
+      return;
+    }
+    event.preventDefault();
+    if (!this.container.get<GlobalSettings>("settings").isScaled) { // else, an export is running
+      commands.execute(command.id);
+    }
+  };
+
+  /**
+   * Whether the browser should handle a key press if the command for it is not available:
+   * to scroll, or to copy and paste text. It should not e.g. zoom the whole page or undo
+   * what was typed somewhere.
+   */
+  private isUsefulInBrowser(event: KeyboardEvent): boolean {
+    return !(event.ctrlKey || event.metaKey) || ["c", "x", "v"].includes(event.key.toLowerCase());
+  }
+
+  /**
+   * Close what is open, or leave the field that has the focus
+   * @returns false if there is nothing like that, such that Escape is meant for the drawing
+   */
+  private leave(event: KeyboardEvent): boolean {
+    if (dismissTopLayer() || isLayerCapturingKeys()) {
+      return true;
+    }
+    const { target } = event;
+    if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) {
+      target.blur();
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -165,6 +87,7 @@ export class KeyboardController {
     const target = event.target;
     if (
       target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLSelectElement && event.key.startsWith("Arrow")) ||
       (target instanceof HTMLInputElement &&
         ["text", "search"].includes(target.type))
     ) {
@@ -176,12 +99,13 @@ export class KeyboardController {
     const key = event.key.toLowerCase();
     return event.ctrlKey || event.metaKey
       ? ["a", "c", "v", "x", "y", "z"].includes(key)
-      : ["backspace", "delete", "e"].includes(key);
+      : // Digits and signs, and "e" for exponents
+        ["backspace", "delete"].includes(key) || key.startsWith("arrow") || /^[^a-df-z]$/.test(key);
   }
 
   /**
-   * Prevent letters from also choosing an option of a focused dropdown: the mode switch
-   * keeps the focus after use, and would replace the mode set by a shortcut.
+   * Prevent letters from also choosing an option of a focused dropdown, which keeps the
+   * focus after use
    */
   private preventTypeToSelect(event: KeyboardEvent): void {
     if (event.target instanceof HTMLSelectElement && /^[a-z]$/i.test(event.key)) {
@@ -190,21 +114,9 @@ export class KeyboardController {
   }
 
   /**
-   * Update the mode UI element to reflect the current mode
-   */
-  private updateModeUI(mode: string): void {
-    const modeSwitch = document.getElementById(
-      "modeSwitch"
-    ) as HTMLSelectElement;
-    if (modeSwitch) {
-      modeSwitch.value = mode;
-    }
-  }
-
-  /**
    * Detach keyboard event listeners
    */
   detachEventListeners(): void {
-    document.removeEventListener("keydown", this.handleKeyDown.bind(this));
+    document.removeEventListener("keydown", this.handleKeyDown);
   }
 }

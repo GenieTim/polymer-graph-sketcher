@@ -8,6 +8,7 @@ import { Container } from '@/core/Container';
 import { Application } from '@/core/Application';
 import { Graph } from '@/models/Graph';
 import { Point } from '@/models/Point';
+import { GlobalSettings } from '@/utils';
 import { CanvasController } from '@/controllers/CanvasController';
 import {
   createTestContainer,
@@ -103,18 +104,16 @@ describe('Vertex Mode - Click to Add Vertex', () => {
     expect(nodeIds[2]).toBe(2);
   });
 
-  it('should use default vertex properties from UI when adding vertices', () => {
-    // Arrange: Set UI values
-    const uiFacade = container.get<any>('ui');
-    uiFacade.setValue('vertexRadius', '15');
-    uiFacade.setValue('vertexStrokeWidth', '3');
-    uiFacade.setValue('nodeFillColor', '#ff0000');
-    uiFacade.setValue('nodeColor', '#00ff00');
+  it('should use default style when adding vertices', () => {
+    // Arrange: Set the default style
+    Object.assign(container.get<GlobalSettings>('settings').defaultStyle.vertex, {
+      radius: 15, strokeWidth: 3, fillColor: '#ff0000', strokeColor: '#00ff00',
+    });
 
     // Act: Add a vertex
     simulateCanvasClick(container, 100, 100);
 
-    // Assert: Check vertex properties match UI values
+    // Assert: Check vertex properties match the default style
     const nodes = graph.getAllNodes();
     expect(nodes.length).toBe(1);
     

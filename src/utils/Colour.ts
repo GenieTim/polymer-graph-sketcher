@@ -76,9 +76,9 @@ export class Colour {
 
     if (expanded.length === 8) {
       a = (parsed & 0xff) / 255;
-      r = (parsed >> 16) & 0xff;
-      g = (parsed >> 8) & 0xff;
-      b = parsed & 0xff;
+      r = (parsed >> 24) & 0xff;
+      g = (parsed >> 16) & 0xff;
+      b = (parsed >> 8) & 0xff;
     } else {
       r = (parsed >> 16) & 0xff;
       g = (parsed >> 8) & 0xff;
@@ -91,6 +91,34 @@ export class Colour {
       Math.min(255, Math.max(0, b)),
       Math.min(1, Math.max(0, a)),
     ];
+  }
+
+  /**
+   * Convert to the form `#rrggbb`, the only one that all browsers support in colour inputs
+   * @param colour - Supported formats: those of `hex2rgba`, and `rgb()`/`rgba()` with commas.
+   *                 Transparency is ignored.
+   * @returns null for other formats
+   */
+  public static toOpaqueHex(colour: string): string | null {
+    const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(,[^)]*)?\)$/i.exec(colour);
+    if (!rgb && !/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(colour)) {
+      return null;
+    }
+    const channels = rgb ? rgb.slice(1, 4).map(Number) : Colour.hex2rgba(colour).slice(0, 3);
+    return (
+      "#" + channels.map((c) => Math.min(255, c).toString(16).padStart(2, "0")).join("")
+    );
+  }
+
+  /**
+   * Convert hex colours to the form `#rrggbb`, so that equal colours are equal strings.
+   * Anything that this form cannot represent, such as transparent colours, is kept as it is.
+   */
+  public static normalise<T>(colour: T): T | string {
+    if (typeof colour !== "string" || !/^#([0-9a-f]{3}f?|[0-9a-f]{6}(ff)?)$/i.test(colour)) {
+      return colour;
+    }
+    return Colour.toOpaqueHex(colour) ?? colour;
   }
 
   /**

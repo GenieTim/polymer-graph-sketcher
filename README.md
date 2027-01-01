@@ -5,181 +5,164 @@
 Create 2D sketches of Polymers:
 With this software, you can sketch bead-spring networks in 2D.
 
+![Loading an example network, moving a crosslink, relaxing the network, and exporting it as an image](./examples/demo.gif)
+
 Example:
 
 ![Illustration of a bead-spring model created with this software](./examples/graph-example-1.svg)
 
 ## Contents
 
-- [Polymer Graph Sketcher](#polymer-graph-sketcher)
-  - [Contents](#contents)
-  - [Usage](#usage)
-    - [Interface Overview](#interface-overview)
-    - [Drawing Modes](#drawing-modes)
-    - [Settings](#settings)
-      - [Edge Settings](#edge-settings)
-      - [Vertex Settings](#vertex-settings)
-      - [Canvas Settings](#canvas-settings)
-    - [Generators](#generators)
-      - [Random Walk Generator](#random-walk-generator)
-      - [Side Chain Generator](#side-chain-generator)
-    - [Tools](#tools)
-    - [Auto-Save and State Persistence](#auto-save-and-state-persistence)
-    - [Export Options](#export-options)
-    - [Movie Recording](#movie-recording)
-      - [How to Use](#how-to-use)
-  - [Keyboard Shortcuts](#keyboard-shortcuts)
-    - [General Actions](#general-actions)
-    - [Interaction Modes](#interaction-modes)
-  - [Development](#development)
-  - [Acknowledgement](#acknowledgement)
+- [Usage](#usage)
+  - [Interface Overview](#interface-overview)
+  - [Examples](#examples)
+  - [Drawing Tools](#drawing-tools)
+  - [Selecting](#selecting)
+  - [Editing](#editing)
+  - [Zoom and Snapping](#zoom-and-snapping)
+  - [Properties](#properties)
+  - [Generators](#generators)
+  - [Simulation and Clean-Up](#simulation-and-clean-up)
+  - [Saving and Opening](#saving-and-opening)
+  - [Exporting Images](#exporting-images)
+  - [Movie Recording](#movie-recording)
+- [Keyboard Shortcuts](#keyboard-shortcuts)
+- [Citing](#citing)
+- [Development](#development)
+- [Acknowledgement](#acknowledgement)
 
 ## Usage
 
 This app is published here: [polymer-graph-sketcher](https://genietim.github.io/polymer-graph-sketcher/).
 
-It is free to use, but you are asked to cite this repository when you publish images generated with it.
+It is free to use, but you are asked to [cite it](#citing) when you publish images generated with it.
 
 ### Interface Overview
 
-The Polymer Graph Sketcher interface consists of a canvas where you draw your polymer graphs, and a control panel with various settings and tools.
+- **Top**: the menus with all commands and their shortcuts, undo and redo, and the export button
+- **Left**: the [drawing tools](#drawing-tools)
+- **Right**: the side panel with the tabs "Properties", "Generate" and "Tools". The button at the top right hides and shows it; in narrow windows, it is hidden at first
+- **Bottom**: what the current tool does, the size of the graph, the zoom level, and whether your drawing is saved in this browser
 
-Note that you can only select vertices/nodes, and not edges.
-Edges are selected by the two connected vertices/nodes.
+### Examples
 
-### Drawing Modes
+An empty drawing offers examples to start from: a linear chain, a polymer network, a bottlebrush and a star polymer. Later, find them under "Generate > Examples…". Loading one replaces your drawing, which you can undo.
 
-You can switch between different drawing modes using the dropdown menu or keyboard shortcuts:
+### Drawing Tools
 
-- Add vertex (V): Add individual nodes to your graph. For settings, see [Vertex Settings](#vertex-settings)
-- Add random walk (R): Generate a chain of connected nodes, see [Random Walk Generator](#random-walk-generator)
-- Select vertices (S): Select individual nodes; adds the node you click on to the selection
-- Select chains (H): Select entire chains of nodes; selects all nodes connected to the one you click on
-- Add edge (E): Connect existing nodes with edges. To adjust these, see [Edge Settings](#edge-settings)
-- Delete vertex (D): Remove nodes from the graph. Deletes the nodes you click on.
-- Delete edge (L): Remove edges from the graph: deletes the edges between the nodes you select.
+- **Select** (`S`): Select and move items, see [Selecting](#selecting)
+- **Add vertex** (`V`): Click on the canvas to add a vertex
+- **Add edge** (`E`): Click a vertex, then the one to connect it to
+- **Add arrow** (`Shift+A`): Click the vertex where the arrow starts, then the one where it ends
+- **Add random walk** (`R`): Click where a chain of connected vertices starts, see [Generators](#generators)
+- **Erase** (`X`): Click a vertex, edge or arrow to delete it
 
-### Settings
+### Selecting
 
-#### Edge Settings
+With the select tool:
 
-These settings affect both new as well as edges between the currently selected nodes.
+- Click a vertex, edge or arrow to select only that one
+- Hold `Shift` (or `Ctrl/Cmd`) to add to the selection, or to remove from it
+- Double-click to select the whole chain
+- Drag a box around vertices to select them
+- Click on the empty canvas to clear the selection
+- Drag a selected vertex to move all selected ones
 
-- Edge color: Choose the color for edges
-- Line width: Set the thickness of the edges
+Edges and arrows also count as selected if both of their ends are.
 
-#### Vertex Settings
+### Editing
 
-These settings affect both new as well as currently selected nodes/vertices.
+Copy, cut, paste, duplicate and delete what is selected with the "Edit" menu or the usual shortcuts. All changes can be undone.
 
-- Vertex radius: Set the size of the nodes
-- Vertex fill color: Choose the interior color of nodes
-- Vertex stroke width: Set the thickness of the node outline
-- Vertex stroke color: Choose the color for the node outline
+### Zoom and Snapping
 
-#### Canvas Settings
+Zoom with the "View" menu or the buttons at the bottom right; "Fit to window" shows the whole canvas. Zooming does not change exported images. "Snap to grid" and "Snap to vertices", also in the "View" menu, help to align vertices.
 
-- Canvas width and height: Adjust the size of the drawing area
-- Resize elements: Toggle whether elements should resize when the canvas is resized
-- Background color: Set the canvas background color
-- Border color: Set the color of the box border
+### Properties
+
+This tab shows and changes the style of the selected items, and tells which ones. "mixed" means that they differ.
+
+If the current tool draws something that is not selected, the tab shows the style of _new_ items instead. To draw in the style of the selected items, click "Use as default".
+
+With nothing selected, it also shows the settings of the canvas: its size, whether the elements resize with it, and the colours of the background and the border.
 
 ### Generators
 
-#### Random Walk Generator
+In the "Generate" tab:
 
-- Step size: Set the distance between nodes in the random walk
-- Maximum step angle: Set the maximum angle change between steps
-- Number of steps: Set how many nodes to generate in the walk
+- **Random walk**, used by the tool of that name: the distance between the vertices, the maximum angle between steps, and the number of steps
+- **Side chains**, added to the selected vertices with exactly two neighbours: their length, how likely they are to spawn, and the randomness of their length and angle
 
-#### Side Chain Generator
+### Simulation and Clean-Up
 
-- Side-chain length: Set the length of generated side chains
-- Side-chain spawn probability: Set how likely side chains are to spawn
-- Side-chain length randomness: Add variability to side chain lengths
-- Side-chain angle randomness: Add variability to side chain angles
+In the "Tools" tab and menu:
 
-### Tools
+- Force balance: Adjust vertex positions to balance forces in the graph, similar to what's documented [here](https://pubs.acs.org/doi/10.1021/acs.macromol.9b01766)
+- Position equilibration: Refine vertex positions by moving them away from each other, at most one radius approximately
+- Disable periodic boundaries: Turn off the periodic boundary conditions (PBC). The simulation tools then use the direct distances between vertices, which stay in the box rather than wrapping around to the other side
+- Remove duplicate edges: Eliminate further edges between the same two vertices
+- Remove self-edges: Remove edges that connect a vertex to itself
+- Remove bifunctional nodes: Remove vertices that have exactly two connections, and merge these two to one
+- Merge edges by colour: Combine the edges of the chosen colour
+- Select by stroke colour: Select vertices by the colour of their outline
 
-These tools can be undone like any other change (`Ctrl/Cmd + z`).
+### Saving and Opening
 
-- Remove duplicate edges: Eliminate any edges between the same two nodes in the graph
-- Remove self-edges: Remove any edges that connect a node to itself
-- Force balance step: Adjust node positions to balance forces in the graph, similar to what's documented [here](https://pubs.acs.org/doi/10.1021/acs.macromol.9b01766)
-- Position equilibration step: Further refine node positions by moving them away from each other, at most one radius approximately
-- Remove bifunctional nodes: Remove nodes that have exactly two connections, merge these two connections to one
-- Merge connection by edge color: Combine edges of the same color
-- Select vertices with stroke: Select nodes based on their outline color
-- Disable PBC: Turn off the periodic boundary conditions. This also applies to the simulation tools: force balance and position equilibration then use the direct distances between nodes, and nodes stay in the box rather than wrapping around to the other side
+Your drawing is saved in this browser shortly after every change, and is back when you return. The status at the bottom right tells whether that worked. "File > Clear saved state" removes it from the browser; your current drawing stays open, and is saved again once you change it.
 
-### Auto-Save and State Persistence
+To keep or share a drawing, use "File > Save", which downloads a JSON file. Open it again with "File > Open…".
 
-The application automatically saves your work to your browser's local storage:
+### Exporting Images
 
-- **Automatic saving**: Your graph and settings are saved every 30 seconds
-- **Save on exit**: Your work is automatically saved when you close or reload the page
-- **Auto-restore**: When you return to the application, your previous work is automatically loaded
-- **Clear saved state**: Use the "Clear saved state" button to start fresh (this will not affect your current canvas)
+"Export image…" (`Ctrl/Cmd+E`) creates a PNG or SVG:
 
-This feature ensures you never lose your work due to accidental page refreshes or browser closures.
+- **Size**: common widths of journal columns and slides, or a custom one in mm or pixels. The dialog shows the resulting number of pixels
+- **Transparent background** and **border**: by default, images are transparent and have no border
 
-### Export Options
-
-- Save as image: Export the graph as a PNG image
-- Save as SVG: Export the graph as an SVG file
-- Export graph: Save the graph data as a JSON file for later import
-
-These tools and settings allow for the creation of complex polymer graphs, from simple linear chains to branched structures with side chains. The various export options ensure that your work can be saved and used in different formats as needed.
-
-The import of the JSON file is offered at the bottom of the tools.
+Download the image, or copy it to the clipboard. "Copy as PNG" and "Copy as SVG" do the latter directly, with the settings you used last.
 
 ### Movie Recording
 
 Create stop-motion movies: capture states of your graph one after the other, and export them as a video with smooth transitions in between.
 
-#### How to Use
-
-1. Open the "Movie Recording" section in the controls and click "Start Recording"
-2. Click "Capture Frame", or press `f`, to capture the current state of the graph
-3. Set the "Duration per frame", i.e., how long the transition _to_ the next captured frame takes. It can be different for each capture; the last captured frame is also shown for its duration at the end
-4. Change the graph, and capture again. Repeat steps 3 and 4 as often as you like; "Remove Last" discards the latest capture
-5. Click "Stop Recording"
+1. Choose "Tools > Record movie" and click "Start recording"
+2. Click "Capture frame", or press `F`, to capture the current state of the graph. The captured frames are shown below
+3. Set the "Duration", i.e., how long the transition _to_ the next captured frame takes. It can be different for each capture; the last captured frame is also shown for its duration at the end
+4. Change the graph, and capture again. Repeat steps 3 and 4 as often as you like; "Remove last" discards the latest capture
+5. Click "Stop"
 6. Choose how to create the movie:
-   - **Interpolate between frames**: If enabled, nodes move smoothly from one capture to the next, while added edges and arrows grow and removed ones shrink. If disabled, each capture is shown as a static image for its duration
-   - **Interpolation of positions**: With "Linear", nodes move on straight paths. With "Cubic", they follow smooth curves (Catmull-Rom splines) through all captured positions, without abrupt changes of direction; this needs at least three captures
-   - **Movie resolution**: Full HD, 1440p or 4K (default). The canvas is scaled to fit into this resolution, keeping its aspect ratio
-7. Click "Create Stop-Motion Movie". Encoding takes as long as the movie itself; keep the tab open and visible meanwhile. The movie is then downloaded as a WebM video file
+   - **Interpolate**: If enabled, vertices move smoothly from one capture to the next, while added edges and arrows grow and removed ones shrink. If disabled, each capture is shown as a static image for its duration
+   - **Linear or cubic**: With "Linear", vertices move on straight paths. With "Cubic", they follow smooth curves (Catmull-Rom splines) through all captured positions, without abrupt changes of direction; this needs at least three captures
+   - **Resolution**: Full HD, 1440p or 4K (default). The canvas is scaled to fit into this resolution, keeping its aspect ratio
+7. Click "Create movie". Encoding takes as long as the movie itself; keep the tab open and visible meanwhile. The movie is then downloaded as a WebM video file
 
-To animate a simulation, capture a frame, run some force balance or position equilibration steps (see [Tools](#tools)), and capture again.
+To animate a simulation, capture a frame, run some force balance or position equilibration steps, and capture again.
 
 ## Keyboard Shortcuts
 
-The Polymer Graph Sketcher supports the following keyboard shortcuts for quick access to various functions:
+Press `?` in the app for the complete list. The menus show them, too.
 
-### General Actions
+| Shortcut | Command |
+| --- | --- |
+| `S`, `V`, `E`, `Shift+A`, `R` | Select, add vertex, edge, arrow, random walk |
+| `X` (also `D`, `L`, `W`) | Erase |
+| `A` or `Ctrl/Cmd+A` | Select all |
+| `C` or `Escape` | Clear the selection |
+| `I` | Invert the selection |
+| `H` | Select the whole chain |
+| `Backspace` or `Delete` | Delete the selected items |
+| Arrow keys, with `Shift` in larger steps | Move the selected vertices |
+| `Ctrl/Cmd+C`, `X`, `V`, `D` | Copy, cut, paste, duplicate |
+| `Ctrl/Cmd+Z` | Undo |
+| `Ctrl/Cmd+Shift+Z` or `Ctrl/Cmd+Y` | Redo |
+| `Ctrl/Cmd+S`, `O`, `E` | Save, open, export image |
+| `Ctrl/Cmd` with `+`, `-`, `0` | Zoom in, out, to 100% |
+| `Shift+1` | Fit to window |
+| `F` | Capture a movie frame, while recording |
 
-- `Ctrl/Cmd + s`: Save canvas as image and export graph
-- `Ctrl/Cmd + z`: Undo last action
-- `Ctrl/Cmd + Shift + z` or `Ctrl/Cmd + y`: Redo last undone action
-- `a`: Select <u>a</u>ll nodes
-- `c` or `Escape`: <u>C</u>lear selection
-- `i`: <u>i</u>nvert selection
-- `Backspace` or `Delete`: Delete selected nodes
-- `f`: Take a snapshot/<u>f</u>rame (in stop motion movie recording mode)
+## Citing
 
-### Interaction Modes
-
-- `d`: Switch to "<u>d</u>elete vertex" mode
-- `r`: Switch to "<u>r</u>andom walk" mode
-- `l`: Switch to "de<u>l</u>ete edge" mode
-- `s`: Switch to "<u>s</u>elect vertex" mode
-- `h`: Switch to "select c<u>h</u>ains" mode
-- `v`: Switch to "add <u>v</u>ertex" (add node) mode
-- `e`: Switch to "add <u>e</u>dge" mode
-- `A` (`Shift + a`): Switch to "add <u>A</u>rrow" mode
-- `w`: Switch to "delete arro<u>w</u>" mode
-
-These shortcuts provide quick access to common actions and interaction modes, enhancing the efficiency of working with the Polymer Graph Sketcher.
+If you publish images or movies made with this app, please cite it. "Help > Cite…" provides the reference as text and BibTeX.
 
 ## Development
 

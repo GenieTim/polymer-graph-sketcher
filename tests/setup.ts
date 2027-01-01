@@ -32,6 +32,7 @@ if (typeof HTMLCanvasElement !== 'undefined') {
         arc: vi.fn(),
         fill: vi.fn(),
         stroke: vi.fn(),
+        setLineDash: vi.fn(),
         rect: vi.fn(),
         save: vi.fn(),
         restore: vi.fn(),

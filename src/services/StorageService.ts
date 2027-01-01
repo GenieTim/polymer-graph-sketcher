@@ -1,4 +1,5 @@
 import { Graph } from "../models/Graph";
+import { assignDefaultStyle, createDefaultStyle, parseStyleValue } from "../utils/DefaultStyle";
 import { GlobalSettings, parseMovieResolution } from "../utils/GlobalSettings";
 
 /**
@@ -54,6 +55,18 @@ export interface SerializedState {
   animations?: SerializedAnimations;
 }
 
+/** The settings for snapping, which belong to the browser. See `SnappingService`. */
+type BrowserSetting = "snapToGrid" | "gridSize" | "snapToVertices";
+
+/**
+ * The settings that belong to a drawing, as opposed to those of the browser and the runtime
+ * state of an export
+ */
+export type DocumentSettings = Omit<
+  GlobalSettings,
+  "isScaled" | "exportScaleFactor" | BrowserSetting
+>;
+
 /**
  * Service for persisting and loading application state to/from localStorage
  * Also provides centralized serialization for export/import functionality
@@ -72,12 +85,13 @@ export class StorageService {
    * @returns Serialized state object
    */
   static serialize(graph: Graph, settings: GlobalSettings, animations?: SerializedAnimations | null): SerializedState {
+    const { snapToGrid, gridSize, snapToVertices, ...savedSettings } = settings;
     const state: SerializedState = {
       version: this.STORAGE_VERSION,
       timestamp: new Date().toISOString(),
       graph: graph,  // Graph already has proper toJSON via its structure
       settings: {
-        ...settings,
+        ...savedSettings,
         // Never persist the temporary scaling of an export that is currently running
         isScaled: false,
         exportScaleFactor: 1,
@@ -118,18 +132,13 @@ export class StorageService {
         // Could add migration logic here in the future
       }
 
-      // Handle both new format (with settings) and legacy format (graph only)
-      if ("settings" in data) {
-        // New format with settings
-        if (data.graph) {
-          graph.fromJSON(data.graph);
-        }
-        if (data.settings) {
-          this.applySettings(data.settings, settings);
-        }
-      } else {
-        // Legacy format - just graph data
-        graph.fromJSON(data);
+      const { graphData, settingsData } = this.splitState(data);
+      if (graphData) {
+        this.parseGraph(graphData); // throws if invalid, before changing anything
+        graph.fromJSON(graphData);
+      }
+      if (settingsData) {
+        this.applySettings(settingsData, settings);
       }
 
       // Return animation data if present (to be restored by caller)
@@ -144,28 +153,126 @@ export class StorageService {
   }
 
   /**
+   * Handle both the current format (with settings) and the legacy one (graph only)
+   */
+  private static splitState(data: SerializedState): { graphData: any; settingsData: any } {
+    return "settings" in data
+      ? { graphData: data.graph, settingsData: data.settings }
+      : { graphData: data, settingsData: null };
+  }
+
+  /**
+   * Create a new graph from serialized data
+   * @throws Error if the data is invalid
+   */
+  private static parseGraph(data: any): Graph {
+    const graph = new Graph();
+    graph.fromJSON(data);
+    graph.getAllNodes().forEach(({ id, coordinates }) => {
+      if (!coordinates || !("x" in coordinates) || !("y" in coordinates)) {
+        throw new Error(`Node ${id} has no coordinates`);
+      }
+    });
+    return graph;
+  }
+
+  /**
+   * Read a serialized state without changing the current one
+   * @param data The serialized state data
+   * @param currentSettings Used for settings that the data does not contain
+   * @throws Error if the data is invalid
+   */
+  static parse(
+    data: SerializedState,
+    currentSettings: GlobalSettings
+  ): { graph: Graph; settings: DocumentSettings; animations?: SerializedAnimations } {
+    const { graphData, settingsData } = this.splitState(data);
+    const graph = this.parseGraph(graphData);
+    const settings = this.captureSettings(currentSettings);
+    if (settingsData) {
+      this.applySettings(settingsData, settings);
+    }
+    return { graph, settings, animations: this.parseAnimations(data.animations, graph) };
+  }
+
+  /**
+   * Get the usable parts of serialized animations: they are not worth failing for
+   */
+  private static parseAnimations(data: any, graph: Graph): SerializedAnimations | undefined {
+    const result: SerializedAnimations = {};
+    const frames = data?.stopMotion?.frames;
+    if (
+      Array.isArray(frames) &&
+      frames.every(
+        (frame) =>
+          Array.isArray(frame?.graphState?.nodes) && Array.isArray(frame.graphState.edges)
+      )
+    ) {
+      result.stopMotion = data.stopMotion;
+    }
+    const recordedEdges = data?.recordedEdges?.edges;
+    if (
+      Array.isArray(recordedEdges) &&
+      recordedEdges.every(
+        (edge) => graph.hasNode(edge?.fromNodeId) && graph.hasNode(edge?.toNodeId)
+      )
+    ) {
+      result.recordedEdges = data.recordedEdges;
+    }
+    if (Object.keys(result).length < Object.keys(data ?? {}).length) {
+      console.warn("Ignoring invalid animation data");
+    }
+    return Object.keys(result).length > 0 ? result : undefined;
+  }
+
+  /**
+   * Get a copy of the settings that belong to a drawing
+   */
+  static captureSettings(settings: GlobalSettings): DocumentSettings {
+    const {
+      isScaled,
+      exportScaleFactor,
+      snapToGrid,
+      gridSize,
+      snapToVertices,
+      ...documentSettings
+    } = settings;
+    return {
+      ...documentSettings,
+      canvasSize: { ...settings.canvasSize },
+      defaultStyle: assignDefaultStyle(createDefaultStyle(), settings.defaultStyle),
+    };
+  }
+
+  /**
+   * Go back to settings from `captureSettings()`
+   */
+  static restoreSettings(captured: DocumentSettings, settings: GlobalSettings): void {
+    Object.assign(settings, captured, {
+      canvasSize: { ...captured.canvasSize },
+      defaultStyle: assignDefaultStyle(settings.defaultStyle, captured.defaultStyle),
+    });
+  }
+
+  /**
    * Apply settings from serialized data to a GlobalSettings instance
    * @param data The serialized settings data
    * @param settings The settings instance to populate
    */
-  private static applySettings(data: any, settings: GlobalSettings): void {
-    if (data.canvasSize) {
+  private static applySettings(data: any, settings: DocumentSettings): void {
+    if (data.canvasSize?.x >= 1 && data.canvasSize?.y >= 1) {
       settings.canvasSize.x = data.canvasSize.x;
       settings.canvasSize.y = data.canvasSize.y;
     }
-    if (data.backgroundColor !== undefined) {
-      settings.backgroundColor = data.backgroundColor;
-    }
-    if (data.borderColor !== undefined) {
-      settings.borderColor = data.borderColor;
-    }
+    settings.backgroundColor =
+      parseStyleValue(data.backgroundColor, settings.backgroundColor) ?? settings.backgroundColor;
+    settings.borderColor =
+      parseStyleValue(data.borderColor, settings.borderColor) ?? settings.borderColor;
+    assignDefaultStyle(settings.defaultStyle, data.defaultStyle);
     if (data.interpolationMode !== undefined) {
       settings.interpolationMode = data.interpolationMode;
     }
     settings.movieResolution = parseMovieResolution(data.movieResolution);
-    if (data.imageScaleFactor !== undefined) {
-      settings.imageScaleFactor = data.imageScaleFactor;
-    }
     if (data.disablePBC !== undefined) {
       settings.disablePBC = data.disablePBC;
     }
@@ -177,15 +284,17 @@ export class StorageService {
    * @param graph The graph instance to save
    * @param settings The settings instance to save
    * @param animations Optional animation data to save
+   * @returns whether it was saved, which fails e.g. if the storage is full or disabled
    */
-  static saveState(graph: Graph, settings: GlobalSettings, animations?: SerializedAnimations | null): void {
+  static saveState(graph: Graph, settings: GlobalSettings, animations?: SerializedAnimations | null): boolean {
     try {
       const state = this.serialize(graph, settings, animations);
       localStorage.setItem(this.STORAGE_KEY, JSON.stringify(state));
-      console.log("State saved to localStorage");
+      return true;
     } catch (error) {
       console.error("Failed to save state to localStorage:", error);
       // Don't throw - localStorage failures shouldn't break the app
+      return false;
     }
   }
 

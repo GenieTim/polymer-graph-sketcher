@@ -38,6 +38,22 @@ interface ScalingState {
 const MAX_CANVAS_SIDE = 16384;
 const MAX_CANVAS_AREA = 2 ** 28;
 
+/**
+ * Reduce a scale factor as far as needed for browsers to support the scaled canvas
+ */
+export function limitScaleFactor(
+  width: number,
+  height: number,
+  requested: number,
+  maxArea: number = MAX_CANVAS_AREA
+): number {
+  return Math.min(
+    requested,
+    MAX_CANVAS_SIDE / Math.max(width, height),
+    Math.sqrt(maxArea / (width * height))
+  );
+}
+
 const MOVIE_SIZES: Record<MovieResolution, { long: number; short: number }> = {
   [MovieResolution.FULL_HD]: { long: 1920, short: 1080 },
   [MovieResolution.QHD]: { long: 2560, short: 1440 },
@@ -142,11 +158,7 @@ export class ScalingService {
     }
 
     const { width, height } = this.canvas;
-    const scaleFactor = Math.min(
-      requestedScaleFactor,
-      MAX_CANVAS_SIDE / Math.max(width, height),
-      Math.sqrt(MAX_CANVAS_AREA / (width * height))
-    );
+    const scaleFactor = limitScaleFactor(width, height, requestedScaleFactor);
 
     // Capture current state
     const nodeStates = new Map<number, { x: number; y: number; radius: number; strokeWidth: number }>();
@@ -187,8 +199,9 @@ export class ScalingService {
     };
 
     // Pin the size on the page, so that only the resolution changes
-    this.canvas.style.width = `${width}px`;
-    this.canvas.style.height = `${height}px`;
+    // (which was chosen already if the canvas is zoomed)
+    this.canvas.style.width ||= `${width}px`;
+    this.canvas.style.height ||= `${height}px`;
 
     // Scale canvas
     const toPixels = evenDimensions ? roundToEven : (size: number) => size;

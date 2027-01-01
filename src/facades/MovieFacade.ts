@@ -1,8 +1,9 @@
 import { MovieMaker } from "../animation/movie-maker";
 import { VideoEncoder } from "../animation/video-encoder";
-import { StopMotionRecorder } from "../animation/stop-motion-recorder";
+import { StopMotionRecorder, type StopMotionFrame } from "../animation/stop-motion-recorder";
 import { Node, Graph, Edge, Arrow } from "../models";
 import { Container } from "../core/Container";
+import { Observable } from "../core/Observable";
 import { Application } from "../core/Application";
 import { interpolateWithPBC, getBoxSize, GlobalSettings } from "../utils";
 import type { UIFacade } from "./UIFacade";
@@ -24,6 +25,8 @@ export class MovieFacade {
     weight: number;
   }> = [];
   private isRecordingEdges: boolean = false;
+  /** Notifies when the captured frames or the state of the recording changed */
+  readonly changes = new Observable<void>();
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -125,8 +128,6 @@ export class MovieFacade {
    * Restore animation data from serialized format
    */
   restoreAnimationData(data: any, graph: Graph): void {
-    const uiFacade = this.container.get<UIFacade>("ui");
-    
     // Restore stop-motion frames
     if (data.stopMotion && data.stopMotion.frames) {
       const recorder = this.getStopMotionRecorder();
@@ -174,23 +175,6 @@ export class MovieFacade {
       
       const frameCount = data.stopMotion.frames.length;
       console.log(`Restored ${frameCount} stop-motion frames`);
-      
-      // Update UI to show restored frames
-      if (data.stopMotion.isRecording) {
-        uiFacade.updateStopMotionIndicator(
-          `Recording... (${frameCount} frame${frameCount !== 1 ? 's' : ''})`,
-          "red"
-        );
-        // Enable appropriate buttons for recording state
-        this.updateStopMotionButtons(true, frameCount);
-      } else if (frameCount > 0) {
-        uiFacade.updateStopMotionIndicator(
-          `${frameCount} frame${frameCount !== 1 ? 's' : ''} captured`,
-          "green"
-        );
-        // Enable appropriate buttons for stopped state with frames
-        this.updateStopMotionButtons(false, frameCount);
-      }
     }
 
     // Restore recorded edges
@@ -213,6 +197,7 @@ export class MovieFacade {
       
       console.log(`Restored ${this.recordingEdges.length} recorded edges`);
     }
+    this.changes.notify();
   }
 
   private downloadBlob(blob: Blob, filename: string): void {
@@ -576,6 +561,7 @@ export class MovieFacade {
   startStopMotionRecording(): void {
     const recorder = this.getStopMotionRecorder();
     recorder.start();
+    this.changes.notify();
     console.log("Stop-motion recording started");
   }
 
@@ -585,6 +571,7 @@ export class MovieFacade {
   captureStopMotionFrame(customDuration?: number): number {
     const recorder = this.getStopMotionRecorder();
     recorder.captureFrame(customDuration);
+    this.changes.notify();
     return recorder.getFrameCount();
   }
 
@@ -594,6 +581,7 @@ export class MovieFacade {
   removeLastStopMotionFrame(): number {
     const recorder = this.getStopMotionRecorder();
     recorder.removeLastFrame();
+    this.changes.notify();
     return recorder.getFrameCount();
   }
 
@@ -604,6 +592,7 @@ export class MovieFacade {
     const recorder = this.getStopMotionRecorder();
     const frameCount = recorder.getFrameCount();
     recorder.stop();
+    this.changes.notify();
     console.log(`Stop-motion recording stopped with ${frameCount} frames`);
     return frameCount;
   }
@@ -614,6 +603,13 @@ export class MovieFacade {
   getStopMotionFrameCount(): number {
     const recorder = this.getStopMotionRecorder();
     return recorder.getFrameCount();
+  }
+
+  /**
+   * Get the captured stop-motion frames. Not to be modified.
+   */
+  getStopMotionFrames(): readonly StopMotionFrame[] {
+    return this.getStopMotionRecorder().getFrames();
   }
 
   /**
@@ -646,35 +642,7 @@ export class MovieFacade {
   clearStopMotionFrames(): void {
     const recorder = this.getStopMotionRecorder();
     recorder.clear();
-  }
-
-  /**
-   * Update stop-motion button states based on recording state
-   * @param isRecording Whether recording is active
-   * @param frameCount Number of frames captured
-   */
-  private updateStopMotionButtons(isRecording: boolean, frameCount: number): void {
-    const startBtn = document.getElementById("startStopMotionBtn") as HTMLButtonElement;
-    const captureBtn = document.getElementById("captureFrameBtn") as HTMLButtonElement;
-    const removeBtn = document.getElementById("removeLastFrameBtn") as HTMLButtonElement;
-    const stopBtn = document.getElementById("stopStopMotionBtn") as HTMLButtonElement;
-    const clearBtn = document.getElementById("clearStopMotionFramesBtn") as HTMLButtonElement;
-
-    if (isRecording) {
-      // Recording is active
-      if (startBtn) startBtn.disabled = true;
-      if (captureBtn) captureBtn.disabled = false;
-      if (removeBtn) removeBtn.disabled = false;
-      if (stopBtn) stopBtn.disabled = false;
-      if (clearBtn) clearBtn.disabled = true;
-    } else {
-      // Recording is stopped
-      if (startBtn) startBtn.disabled = false;
-      if (captureBtn) captureBtn.disabled = true;
-      if (removeBtn) removeBtn.disabled = frameCount === 0;
-      if (stopBtn) stopBtn.disabled = true;
-      if (clearBtn) clearBtn.disabled = frameCount === 0;
-    }
+    this.changes.notify();
   }
 
   /**

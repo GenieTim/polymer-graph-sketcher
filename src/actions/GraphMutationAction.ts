@@ -1,5 +1,5 @@
 import { Action } from "./Action";
-import { Node, graph } from "../models";
+import { graph } from "../models";
 import { GraphSnapshot } from "../models/Graph";
 import { Selectable, selection } from "../services/SelectionService";
 
@@ -33,12 +33,8 @@ export class GraphMutationAction implements Action {
 
     this.before = this.capture();
     this.mutate();
-    // Do not keep nodes selected that do not exist anymore
-    selection.setSelectedItems(
-      selection
-        .getSelectedItems()
-        .filter((item) => !(item instanceof Node) || graph.hasNode(item.id))
-    );
+    // Do not keep items selected that do not exist anymore
+    selection.setSelectedItems(selection.getItemsIn(graph));
     this.after = this.capture();
   }
 

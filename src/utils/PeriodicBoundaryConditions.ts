@@ -1,4 +1,5 @@
-import { Point, Vector2d } from "../models";
+import { Point } from "../models/Point";
+import { Vector2d } from "../models/Vector2d";
 import { GlobalSettings } from "./GlobalSettings";
 
 /**
@@ -102,6 +103,41 @@ export function limitDisplacementToBox(
     limit(points.map((point) => point.x), displacement.x, boxSize.x),
     limit(points.map((point) => point.y), displacement.y, boxSize.y)
   );
+}
+
+/**
+ * Move several points by the same displacement, as far as possible without leaving the
+ * box. With periodic boundary conditions, they come back in on the other side instead.
+ *
+ * @returns The new positions
+ */
+export function moveTogether(points: Point[], displacement: Vector2d, boxSize: Vector2d): Point[] {
+  const { x, y } = GlobalSettings.instance.disablePBC
+    ? limitDisplacementToBox(points, displacement, boxSize)
+    : displacement;
+  return points.map((point) => moveIntoBox(new Point(point.x + x, point.y + y), boxSize));
+}
+
+/**
+ * Get the straight lines with which a connection between two points is drawn. If the way
+ * across the boundaries is shorter, these are two: one starting at each of the points,
+ * leading to where the other point would be outside of the box.
+ */
+export function getPeriodicSegments(from: Point, to: Point): [Point, Point][] {
+  const { canvasSize, disablePBC } = GlobalSettings.instance;
+  const getShift = (distance: number, size: number) =>
+    // Slightly more than half, to be independent of rounding errors
+    Math.abs(distance) > 0.5001 * size ? -Math.sign(distance) * size : 0;
+  const shiftX = getShift(to.x - from.x, canvasSize.x);
+  const shiftY = getShift(to.y - from.y, canvasSize.y);
+
+  if (disablePBC || (shiftX === 0 && shiftY === 0)) {
+    return [[from, to]];
+  }
+  return [
+    [new Point(from.x, from.y), new Point(to.x + shiftX, to.y + shiftY)],
+    [new Point(to.x, to.y), new Point(from.x - shiftX, from.y - shiftY)],
+  ];
 }
 
 /**

@@ -9,15 +9,12 @@ import { Graph } from '@/models/Graph';
 import { Node } from '@/models/Node';
 import { Point } from '@/models/Point';
 import { GlobalSettings } from '@/utils/GlobalSettings';
+import { assignDefaultStyle, createDefaultStyle } from '@/utils/DefaultStyle';
 import { CanvasFacade } from '@/facades/CanvasFacade';
 import { UIFacade } from '@/facades/UIFacade';
 import { MovieFacade } from '@/facades/MovieFacade';
 import { ActionManager } from '@/actions/ActionManager';
 import { InteractionModeFactory } from '@/interaction-modes/ModeFactory';
-import { Circle } from '@/rendering/Circle';
-import { Line } from '@/rendering/Line';
-import { Rectangle } from '@/rendering/Rectangle';
-import { PartialLine } from '@/rendering/PartialLine';
 import { vi } from 'vitest';
 import { graph as globalGraph } from '@/models';
 import { selection as globalSelection } from '@/services';
@@ -37,14 +34,6 @@ export function createMockCanvas(width: number = 800, height: number = 600): HTM
  */
 export function createMockUIElements(): void {
   const elements = [
-    { id: 'backgroundColor', value: '#ffffff' },
-    { id: 'borderColor', value: '#000000' },
-    { id: 'vertexRadius', value: '10' },
-    { id: 'vertexStrokeWidth', value: '2' },
-    { id: 'nodeFillColor', value: '#ffffff' },
-    { id: 'nodeColor', value: '#000000' },
-    { id: 'edgeColor', value: '#000000' },
-    { id: 'lineWidth', value: '2' },
     { id: 'graph-stats', value: '' },
     { id: 'resizeElements', value: 'true', type: 'checkbox' },
     { id: 'canvas-parent', type: 'div' },
@@ -101,7 +90,7 @@ export function createTestContainer(canvasWidth: number = 800, canvasHeight: num
   const settings = GlobalSettings.instance;
   settings.canvasSize = new Point(canvasWidth, canvasHeight);
   settings.isScaled = false;
-  settings.imageScaleFactor = 1;
+  assignDefaultStyle(settings.defaultStyle, createDefaultStyle());
   
   // Clear the global graph and selection
   globalGraph.clear();
@@ -113,13 +102,6 @@ export function createTestContainer(canvasWidth: number = 800, canvasHeight: num
   container.register('canvas', new CanvasFacade(canvas, ctx, settings));
   container.register('ui', new UIFacade());
   container.register('selection', globalSelection);  // Use global selection instance
-  
-  // Register rendering classes
-  container.register('Circle', Circle);
-  container.register('Line', Line);
-  container.register('Rectangle', Rectangle);
-  container.register('PartialLine', PartialLine);
-  container.register('Node', Node);
   
   // Register movie facade
   const movieFacade = new MovieFacade(canvas, container);
@@ -197,6 +179,20 @@ export function simulateCanvasClick(
 }
 
 /**
+ * Let an element report the size that its style gives it, as happy-dom has no layout.
+ * It is placed at the given position on the screen, minus what its parent is scrolled by.
+ */
+export function mockLayout(element: HTMLElement, left: number = 0, top: number = 0): void {
+  element.getBoundingClientRect = () =>
+    new DOMRect(
+      left,
+      top,
+      parseFloat(element.style.width) || 0,
+      parseFloat(element.style.height) || 0
+    );
+}
+
+/**
  * Extract dimensions from a data URL that was created by our mock
  * Returns null if dimensions can't be extracted
  */
@@ -240,7 +236,6 @@ export function cleanupTestEnvironment(): void {
   const settings = GlobalSettings.instance;
   settings.canvasSize = new Point(800, 600);
   settings.isScaled = false;
-  settings.imageScaleFactor = 1;
 }
 
 /**

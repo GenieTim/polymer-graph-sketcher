@@ -16,8 +16,8 @@ export class Node implements Selectable {
     coordinates: Point,
     radius: number = 5,
     strokeWidth: number = 1,
-    fillColor: string = "#000",
-    strokeColor: string = "#000"
+    fillColor: string = "#000000",
+    strokeColor: string = "#000000"
   ) {
     // validate that `id` is integer
     if (typeof id !== "number" || !Number.isInteger(id) || id < 0) {

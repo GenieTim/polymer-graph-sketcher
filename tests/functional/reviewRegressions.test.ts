@@ -10,6 +10,7 @@ import {
   SelectAllNodesAction,
 } from '@/actions';
 import { VideoEncoder } from '@/animation/video-encoder';
+import { CommandRegistry } from '@/core/CommandRegistry';
 import { KeyboardController } from '@/controllers/KeyboardController';
 import { MovieFacade } from '@/facades/MovieFacade';
 import { Graph, Node, Point } from '@/models';
@@ -74,6 +75,7 @@ describe('Regressions', () => {
     container.register('InvertSelectionAction', InvertSelectionAction);
     container.register('DeleteNodesAction', DeleteNodesAction);
     container.register('Node', Node);
+    container.register('commands', new CommandRegistry());
     const controller = new KeyboardController(container);
     const select = document.createElement('select');
     document.body.appendChild(select);

@@ -1,4 +1,5 @@
 import { Point } from "../models/Point";
+import { assignDefaultStyle, createDefaultStyle, type DefaultStyle } from "./DefaultStyle";
 
 /**
  * Interpolation mode for stop-motion animation
@@ -40,23 +41,26 @@ export class GlobalSettings {
   canvasSize: Point;
   backgroundColor: string;
   borderColor: string = "#000000";
-  /** The requested scale factor for image exports. See `exportScaleFactor` for the one in use. */
-  imageScaleFactor: number;
   disablePBC: boolean = false;
   interpolationMode: InterpolationMode = InterpolationMode.LINEAR;
-  /** The resolution movies are scaled to, independent of `imageScaleFactor` */
+  /** The resolution movies are scaled to */
   movieResolution: MovieResolution = DEFAULT_MOVIE_RESOLUTION;
+  /** Whether vertices are placed on the corners of a grid, `gridSize` canvas units apart */
+  snapToGrid: boolean = false;
+  gridSize: number = 25;
+  /** Whether vertices are aligned with other ones that are close to the same row or column */
+  snapToVertices: boolean = false;
+  /** The style of new items. Change its properties, but never replace the objects. */
+  readonly defaultStyle: DefaultStyle = createDefaultStyle();
 
   static #instance: GlobalSettings;
 
   private constructor(
     canvasSize: Point = new Point(825, 445),
-    backgroundColor: string = "#FFFFFF",
-    imageScaleFactor: number = 10
+    backgroundColor: string = "#ffffff"
   ) {
     this.canvasSize = canvasSize;
     this.backgroundColor = backgroundColor;
-    this.imageScaleFactor = imageScaleFactor;
   }
 
   /**
@@ -76,8 +80,7 @@ export class GlobalSettings {
   static fromJSON(json: any): GlobalSettings {
     GlobalSettings.#instance = new GlobalSettings(
       new Point(json.canvasSize.x, json.canvasSize.y),
-      json.backgroundColor,
-      json.imageScaleFactor
+      json.backgroundColor
     );
     if ("disablePBC" in json) {
       GlobalSettings.#instance.disablePBC = json.disablePBC;
@@ -86,6 +89,7 @@ export class GlobalSettings {
       GlobalSettings.#instance.interpolationMode = json.interpolationMode as InterpolationMode;
     }
     GlobalSettings.#instance.movieResolution = parseMovieResolution(json.movieResolution);
+    assignDefaultStyle(GlobalSettings.#instance.defaultStyle, json.defaultStyle);
     return GlobalSettings.#instance;
   }
 }

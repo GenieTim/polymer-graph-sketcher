@@ -1,7 +1,6 @@
 import { InteractionMode } from "./InteractionMode";
-import { ActionManager, AddNodesAction, AddEdgesAction, CompositeAction } from "../actions";
+import { ActionManager, AddItemsAction } from "../actions";
 import { Point } from "../models";
-import { UIFacade } from "../facades/UIFacade";
 
 /**
  * Random walk mode - creates a random walk from click point
@@ -11,23 +10,13 @@ export class RandomWalkMode implements InteractionMode {
 
   constructor(
     private nodeCounter: { value: number },
-    private doRandomWalk: (startPoint: Point) => any,
-    private uiFacade: UIFacade
+    private doRandomWalk: (startPoint: Point) => any
   ) {}
 
   onCanvasClick(point: Point, actionManager: ActionManager): void {
     const walk = this.doRandomWalk(point);
     
-    actionManager.addAction(
-      new CompositeAction([
-        new AddNodesAction(walk.nodes),
-        new AddEdgesAction(
-          walk.edges.map((edge: any) => edge.fromId),
-          walk.edges.map((edge: any) => edge.toId),
-          this.uiFacade
-        ),
-      ])
-    );
+    actionManager.addAction(new AddItemsAction(walk.nodes, walk.edges, []));
     
     // The walk uses ids following the largest one in the graph, not the counter
     this.nodeCounter.value = Math.max(

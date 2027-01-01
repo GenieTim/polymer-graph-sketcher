@@ -18,6 +18,10 @@ export class ClearSelectionAction implements Action {
     private previousSelectedNodes: Selectable[] = selection.getSelectedItems()
   ) {}
 
+  hasEffect(): boolean {
+    return !selection.empty;
+  }
+
   /**
    * Performs the clear selection action by removing all items from the current selection.
    */

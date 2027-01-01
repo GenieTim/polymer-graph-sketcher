@@ -1,16 +1,17 @@
 import { Action } from "./Action";
 import { Edge, Node, graph } from "../models";
 import { Selectable, selection } from "../services/SelectionService";
-import { UIFacade } from "../facades/UIFacade";
+import { GlobalSettings } from "../utils/GlobalSettings";
 
 /**
  * Action that handles the addition of edges from a source node to one or more target nodes.
- * This action creates new edges between the specified nodes using styling properties
- * retrieved from the UI elements, and tracks the created edges to enable undoing.
+ * This action creates new edges between the specified nodes using the default
+ * style at the time the action is created, and tracks the created edges to enable undoing.
  */
 export class AddEdgeAction implements Action {
   /** The created edges, reused when redoing, since later actions refer to these objects */
   private edges: Edge[] | null = null;
+  private style = { ...GlobalSettings.instance.defaultStyle.edge };
   private previousSelection: Selectable[] = [];
 
   /**
@@ -18,31 +19,28 @@ export class AddEdgeAction implements Action {
    *
    * @param fromNode - The source node from which all edges will originate
    * @param affectedNodes - Array of target nodes to which edges will be created from the source node
-   * @param uiFacade - The UI facade for accessing DOM elements
    */
   constructor(
     private fromNode: Node,
-    private affectedNodes: Node[],
-    private uiFacade: UIFacade
+    private affectedNodes: Node[]
   ) {}
 
   /**
    * Performs the edge addition by creating edges from the source node to each target node,
-   * using styling properties from the UI elements. If only one or zero target nodes are specified,
+   * using the captured style. If only one or zero target nodes are specified,
    * selects the source node after edge creation.
    */
   do() {
     this.previousSelection = selection.getSelectedItems();
     if (this.edges) {
-      const index = graph.getAllEdges().length;
-      graph.insertEdges(this.edges.map((item, i) => ({ item, index: index + i })));
+      graph.appendEdges(this.edges);
     } else {
       this.edges = this.affectedNodes.map((node) => {
         const index = graph.addEdge(
           this.fromNode.id,
           node.id,
-          this.uiFacade.getInputValue("edgeColor"),
-          this.uiFacade.getInputValueAsNumber("lineWidth")
+          this.style.color,
+          this.style.weight
         );
         return graph.getAllEdges()[index];
       });

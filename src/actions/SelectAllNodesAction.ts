@@ -1,6 +1,6 @@
 import { Action } from "./Action";
-import { Node, graph } from "../models";
-import { selection } from "../services/SelectionService";
+import { graph } from "../models";
+import { Selectable, selection } from "../services/SelectionService";
 
 /**
  * Action that selects all nodes in the graph.
@@ -11,13 +11,17 @@ export class SelectAllNodesAction implements Action {
   /**
    * Creates a new SelectAllNodesAction.
    *
-   * @param previousSelectedNodes - The nodes that were selected before this action.
-   *                               Defaults to the currently selected nodes of type Node.
+   * @param previousSelectedNodes - The items that were selected before this action.
+   *                               Defaults to the currently selected items.
    *                               This is stored to enable undoing the selection change.
    */
   constructor(
-    private previousSelectedNodes: Node[] = selection.getItemsOfClass(Node)
+    private previousSelectedNodes: Selectable[] = selection.getSelectedItems()
   ) {}
+
+  hasEffect(): boolean {
+    return !selection.hasExactly(graph.getAllNodes());
+  }
 
   /**
    * Performs the select-all action by setting the selection to include all nodes in the graph.

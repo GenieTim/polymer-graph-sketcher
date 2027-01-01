@@ -1,74 +1,167 @@
+import type { Application } from "../core/Application";
 import { Container } from "../core/Container";
-import { Point, Vector2d } from "../models";
+import type { CanvasFacade } from "../facades/CanvasFacade";
+import { getClickModifiers } from "../interaction-modes/InteractionMode";
+import type { InteractionMode } from "../interaction-modes/InteractionMode";
+import type { InteractionModeFactory } from "../interaction-modes/ModeFactory";
+import { Graph, Node, Point, Vector2d } from "../models";
+import type { Selectable, SelectionService } from "../services/SelectionService";
+import { createGuideDrawables, snapPoint } from "../services/SnappingService";
+import type { ViewportService } from "../services/ViewportService";
 import { GlobalSettings } from "../utils/GlobalSettings";
+import { getBoxSize, moveTogether } from "../utils/PeriodicBoundaryConditions";
 import {
-  getBoxSize,
-  limitDisplacementToBox,
-} from "../utils/PeriodicBoundaryConditions";
-import { Node } from "../models";
-import { MoveNodesAction } from "../actions";
+  ActionManager,
+  CompositeAction,
+  MoveNodesAction,
+  SelectNodesAction,
+} from "../actions";
 
-/** How far the mouse must move, in pixels, for a click to become a drag */
+/** How far the mouse must move, in pixels on the screen, for a click to become a drag */
 const DRAG_THRESHOLD = 3;
+
+/**
+ * The mouse button being held down on the canvas
+ */
+interface Press {
+  /** Where the button was pressed, in pixels on the screen */
+  clientStart: Point;
+  /** The same in canvas coordinates */
+  start: Point;
+  /** The node below the mouse when the button was pressed */
+  node: Node | null;
+}
+
+/**
+ * The nodes being dragged, with what is needed to undo it
+ */
+interface NodeDrag {
+  /** The node below the mouse, which is the one that snaps */
+  grabbedNode: Node;
+  nodes: Node[];
+  originalPositions: Point[];
+  originalSelection: Selectable[];
+  newSelection: Selectable[];
+  /** Where the mouse is, in canvas coordinates */
+  point: Point;
+  /** Lines that show what the grabbed node is aligned with */
+  guides: [Point, Point][];
+}
 
 /**
  * Controller for canvas-related events
  * Handles mouse interactions with the canvas
  */
 export class CanvasController {
-  private container: Container;
   private canvas: HTMLCanvasElement;
-  private dragStart: Point | null = null;
-  private draggedNodes: Node[] = [];
-  private originalNodePositions: Point[] = [];
-  private isDraggingNode = false;
+  private press: Press | null = null;
+  private nodeDrag: NodeDrag | null = null;
   /** Whether the mouse moved far enough since it was pressed to not be a click anymore */
   private hasDragged = false;
+  private unsubscribe: (() => void) | null = null;
 
-  constructor(container: Container) {
-    this.container = container;
-    this.canvas = container.get<any>("canvas").canvas;
+  constructor(private container: Container) {
+    this.canvas = container.get<CanvasFacade>("canvas").canvas;
   }
 
   /**
    * Attach event listeners to the canvas
    */
   attachEventListeners(): void {
-    this.canvas.addEventListener("click", this.handleClick.bind(this));
-    window.addEventListener("mousedown", this.handleMouseDown.bind(this));
-    window.addEventListener("mousemove", this.handleMouseMove.bind(this));
-    window.addEventListener("mouseup", this.handleMouseUp.bind(this));
+    this.canvas.addEventListener("click", this.handleClick);
+    this.canvas.addEventListener("mouseleave", this.handleMouseLeave);
+    window.addEventListener("mousedown", this.handleMouseDown);
+    window.addEventListener("mousemove", this.handleMouseMove);
+    window.addEventListener("mouseup", this.handleMouseUp);
+    window.addEventListener("contextmenu", this.handleContextMenu);
+    window.addEventListener("keydown", this.handleModifierKey);
+    window.addEventListener("keyup", this.handleModifierKey);
+    this.unsubscribe = this.container
+      .get<InteractionModeFactory>("modeFactory")
+      .changes.subscribe(this.handleModeChange);
+    this.updateCursor();
   }
+
+  /**
+   * Detach all event listeners
+   */
+  detachEventListeners(): void {
+    this.canvas.removeEventListener("click", this.handleClick);
+    this.canvas.removeEventListener("mouseleave", this.handleMouseLeave);
+    window.removeEventListener("mousedown", this.handleMouseDown);
+    window.removeEventListener("mousemove", this.handleMouseMove);
+    window.removeEventListener("mouseup", this.handleMouseUp);
+    window.removeEventListener("contextmenu", this.handleContextMenu);
+    window.removeEventListener("keydown", this.handleModifierKey);
+    window.removeEventListener("keyup", this.handleModifierKey);
+    this.unsubscribe?.();
+  }
+
+  private get currentMode(): InteractionMode | null {
+    return this.container.get<InteractionModeFactory>("modeFactory").getCurrentMode();
+  }
+
+  private get canvasFacade(): CanvasFacade {
+    return this.container.get<CanvasFacade>("canvas");
+  }
+
+  private getCanvasPoint(event: MouseEvent): Point {
+    return this.canvasFacade.clientToCanvasCoordinates(event.clientX, event.clientY);
+  }
+
+  private render(): void {
+    const guides = this.nodeDrag?.guides ?? [];
+    this.container
+      .get<Application>("app")
+      .render(undefined, createGuideDrawables(guides, this.canvasFacade.getPixelSize()));
+  }
+
+  private handleModeChange = (): void => {
+    if (!GlobalSettings.instance.isScaled) {
+      this.render(); // without the highlights and previews of the previous mode
+    }
+    this.updateCursor();
+  };
+
+  private updateCursor = (): void => {
+    const cursor = this.currentMode?.getCursor?.() ?? "";
+    if (this.container.has("viewport")) {
+      // It has a cursor of its own while panning
+      this.container.get<ViewportService>("viewport").setToolCursor(cursor);
+    } else {
+      this.canvas.style.cursor = cursor;
+    }
+  };
 
   /**
    * Handle canvas click events
    */
-  private handleClick(event: MouseEvent): void {
+  private handleClick = (event: MouseEvent): void => {
     // The browser also fires a click at the end of a drag
     if (this.hasDragged || GlobalSettings.instance.isScaled) {
       this.hasDragged = false;
       return;
     }
 
-    const canvasFacade = this.container.get<any>("canvas");
-    const point = canvasFacade.clientToCanvasCoordinates(
-      event.clientX,
-      event.clientY
-    );
-
-    const modeFactory = this.container.get<any>("modeFactory");
-    const currentMode = modeFactory.getCurrentMode();
-    const actionManager = this.container.get<any>("actionManager");
-
-    if (currentMode) {
-      currentMode.onCanvasClick(point, actionManager);
+    const mode = this.currentMode;
+    const args = [
+      this.getCanvasPoint(event),
+      this.container.get<ActionManager>("actionManager"),
+      getClickModifiers(event),
+    ] as const;
+    // `detail` counts clicks that quickly follow each other in the same place
+    if (event.detail >= 2 && mode?.onDoubleClick) {
+      mode.onDoubleClick(...args);
+    } else {
+      mode?.onCanvasClick(...args);
     }
-  }
+    this.updateCursor();
+  };
 
   /**
    * Handle mouse down events
    */
-  private handleMouseDown(event: MouseEvent): void {
+  private handleMouseDown = (event: MouseEvent): void => {
     this.hasDragged = false;
     if (
       event.target !== this.canvas ||
@@ -78,196 +171,203 @@ export class CanvasController {
       return;
     }
 
-    this.dragStart = { x: event.clientX, y: event.clientY };
-
-    const modeFactory = this.container.get<any>("modeFactory");
-    const currentMode = modeFactory.getCurrentMode();
-
-    // First check if we're clicking on a node
-    const canvasFacade = this.container.get<any>("canvas");
-    const point = canvasFacade.clientToCanvasCoordinates(
-      event.clientX,
-      event.clientY
-    );
-    const graph = this.container.get<any>("graph");
-    const nodeAtPoint = graph.findNodeByCoordinates(point.x, point.y);
-
-    if (currentMode && currentMode.onMouseDown) {
-      // Let the mode handle the event
-      currentMode.onMouseDown(event);
-
-      // If we clicked on a node, also prepare for potential dragging
-      if (nodeAtPoint) {
-        const selection = this.container.get<any>("selection");
-        this.draggedNodes = selection.getItemsOfClass(Node);
-        this.originalNodePositions = this.draggedNodes.map(
-          (node) => new Point(node.coordinates.x, node.coordinates.y)
-        );
-        this.isDraggingNode = true;
-      } else {
-        this.isDraggingNode = false;
-      }
-    } else {
-      // Default behavior when no mode handles mouse down
-      if (nodeAtPoint) {
-        // Store the original positions of selected nodes for undo functionality
-        const selection = this.container.get<any>("selection");
-        this.draggedNodes = selection.getItemsOfClass(Node);
-        this.originalNodePositions = this.draggedNodes.map(
-          (node) => new Point(node.coordinates.x, node.coordinates.y)
-        );
-        this.isDraggingNode = true;
-      } else {
-        this.isDraggingNode = false;
-      }
-    }
-  }
+    const point = this.getCanvasPoint(event);
+    this.press = {
+      clientStart: new Point(event.clientX, event.clientY),
+      start: point,
+      node: this.currentMode?.handlesDragOnNodes
+        ? null
+        : this.container
+            .get<Graph>("graph")
+            .findNodeByCoordinates(point.x, point.y, this.canvasFacade.getPixelSize()),
+    };
+    this.currentMode?.onMouseDown?.(event);
+  };
 
   /**
    * Handle mouse move events (for dragging)
    */
-  private handleMouseMove(event: MouseEvent): void {
+  private handleMouseMove = (event: MouseEvent): void => {
     if (GlobalSettings.instance.isScaled) {
       return;
     }
 
     if (
-      this.dragStart &&
+      this.press &&
       !this.hasDragged &&
       Math.hypot(
-        event.clientX - this.dragStart.x,
-        event.clientY - this.dragStart.y
+        event.clientX - this.press.clientStart.x,
+        event.clientY - this.press.clientStart.y
       ) > DRAG_THRESHOLD
     ) {
-      const mode = this.container.get<any>("modeFactory").getCurrentMode();
-      this.hasDragged =
-        this.draggedNodes.length > 0 || Boolean(mode && mode.onMouseDown);
+      if (this.press.node) {
+        this.startNodeDrag(this.press.node, this.press.start);
+        this.hasDragged = true;
+      } else {
+        // In modes that do not handle dragging, it still is a click
+        this.hasDragged = Boolean(this.currentMode?.onMouseDown);
+      }
     }
-
-    const modeFactory = this.container.get<any>("modeFactory");
-    const currentMode = modeFactory.getCurrentMode();
-    const app = this.container.get<any>("app");
 
     // Let the mode handle mouse move and check if it needs a render
-    if (currentMode && currentMode.onMouseMove) {
-      const needsRender = currentMode.onMouseMove(event);
-      if (needsRender) {
-        app.render();
-      }
+    let needsRender = Boolean(this.currentMode?.onMouseMove?.(event));
+    if (this.press && this.nodeDrag) {
+      this.nodeDrag.point = this.getCanvasPoint(event);
+      this.moveDraggedNodes(this.press, this.nodeDrag, event.altKey);
+      needsRender = true;
     }
-
-    if (!this.dragStart) {
-      return;
+    if (needsRender) {
+      this.render();
     }
+    this.updateCursor();
+  };
 
-    // If we're dragging a node, handle it regardless of mode
-    if (this.isDraggingNode && this.hasDragged) {
-      const dx = event.clientX - this.dragStart.x;
-      const dy = event.clientY - this.dragStart.y;
-
-      const selection = this.container.get<any>("selection");
-      const settings = GlobalSettings.instance;
-
-      if (settings.disablePBC) {
-        // Stop the selection as a whole at the edges of the canvas
-        const nodes: Node[] = selection.getItemsOfClass(Node);
-        const displacement = limitDisplacementToBox(
-          nodes.map((node) => node.coordinates),
-          new Vector2d(dx, dy),
-          getBoxSize()
-        );
-        nodes.forEach((node) => {
-          node.coordinates.x += displacement.x;
-          node.coordinates.y += displacement.y;
-        });
-
-        // Only count the distance moved, so that the nodes stay below the mouse
-        // when it returns from beyond the edge
-        this.dragStart = {
-          x: this.dragStart.x + displacement.x,
-          y: this.dragStart.y + displacement.y,
-        };
-        app.render();
-        return;
-      }
-
-      selection.getItemsOfClass(Node).forEach((node: Node) => {
-        node.coordinates.x += dx;
-        node.coordinates.y += dy;
-
-        // Wrap around boundaries (PBC - Periodic Boundary Conditions)
-        if (node.coordinates.x < 0) {
-          node.coordinates.x += settings.canvasSize.x;
-        }
-        if (node.coordinates.x >= settings.canvasSize.x) {
-          node.coordinates.x -= settings.canvasSize.x;
-        }
-        if (node.coordinates.y < 0) {
-          node.coordinates.y += settings.canvasSize.y;
-        }
-        if (node.coordinates.y >= settings.canvasSize.y) {
-          node.coordinates.y -= settings.canvasSize.y;
-        }
-      });
-
-      this.dragStart = { x: event.clientX, y: event.clientY };
-      app.render();
-      return;
+  private handleMouseLeave = (): void => {
+    if (!GlobalSettings.instance.isScaled && this.currentMode?.onMouseLeave?.()) {
+      this.render();
     }
+  };
+
+  /**
+   * Start dragging the selection, or only the given node if it is not part of it
+   */
+  private startNodeDrag(node: Node, point: Point): void {
+    const selection = this.container.get<SelectionService>("selection");
+    const originalSelection = selection.getSelectedItems();
+    if (!selection.hasItem(node)) {
+      selection.setItem(node);
+    }
+    const nodes = selection.getItemsOfClass(Node);
+    this.nodeDrag = {
+      grabbedNode: node,
+      nodes,
+      originalPositions: nodes.map(({ coordinates }) => new Point(coordinates.x, coordinates.y)),
+      originalSelection,
+      newSelection: selection.getSelectedItems(),
+      point,
+      guides: [],
+    };
+  }
+
+  /**
+   * Let the dragged nodes follow the mouse, all by the same distance
+   *
+   * @param ignoresSnapping - Whether snapping is switched off at the moment
+   */
+  private moveDraggedNodes(press: Press, drag: NodeDrag, ignoresSnapping: boolean): void {
+    const { grabbedNode, nodes, originalPositions } = drag;
+    const grabbedIndex = nodes.indexOf(grabbedNode);
+    const displacement = new Vector2d(
+      drag.point.x - press.start.x,
+      drag.point.y - press.start.y
+    );
+
+    let positions = moveTogether(originalPositions, displacement, getBoxSize());
+    const target = positions[grabbedIndex];
+    const { point, guides } = snapPoint(target, this.container.get<Graph>("graph"), {
+      pixelSize: this.canvasFacade.getPixelSize(),
+      excluded: nodes,
+      disabled: ignoresSnapping,
+    });
+    if (point.x !== target.x || point.y !== target.y) {
+      const correction = new Vector2d(point.x - target.x, point.y - target.y);
+      positions = moveTogether(positions, correction, getBoxSize());
+    }
+    drag.guides = guides;
+
+    nodes.forEach((node, i) => {
+      node.coordinates.x = positions[i].x;
+      node.coordinates.y = positions[i].y;
+    });
   }
 
   /**
    * Handle mouse up events
    */
-  private handleMouseUp(event: MouseEvent): void {
-    const modeFactory = this.container.get<any>("modeFactory");
-    const currentMode = modeFactory.getCurrentMode();
-
-    // If we were dragging nodes, handle that first
-    if (this.dragStart && this.isDraggingNode && this.draggedNodes.length > 0) {
-      // Create an action for the move operation if nodes were dragged
-      const newPositions = this.draggedNodes.map(
-        (node) => new Point(node.coordinates.x, node.coordinates.y)
-      );
-
-      // Check if any node actually moved
-      const hasMoved = this.originalNodePositions.some(
-        (origPos, index) =>
-          origPos.x !== newPositions[index].x ||
-          origPos.y !== newPositions[index].y
-      );
-
-      if (hasMoved) {
-        const actionManager = this.container.get<any>("actionManager");
-        const moveAction = new MoveNodesAction(
-          this.draggedNodes,
-          this.originalNodePositions,
-          newPositions
-        );
-
-        // Undo the changes first (they were already applied during dragging)
-        moveAction.undo();
-        // Then add the action to the action manager (which will redo them)
-        actionManager.addAction(moveAction);
-      }
-    } else if (currentMode && currentMode.onMouseUp) {
-      // Otherwise, let the mode handle the mouse up event
-      currentMode.onMouseUp(event);
+  private handleMouseUp = (event: MouseEvent): void => {
+    if (event.button !== 0 || !this.press) {
+      return;
     }
 
-    this.dragStart = null;
-    this.draggedNodes = [];
-    this.originalNodePositions = [];
-    this.isDraggingNode = false;
+    const nodeDrag = this.nodeDrag;
+    this.press = null;
+    this.nodeDrag = null;
+
+    if (nodeDrag) {
+      this.finishNodeDrag(nodeDrag);
+    } else if (this.hasDragged) {
+      this.currentMode?.onMouseUp?.(event);
+    } else {
+      // The click event follows
+      this.currentMode?.onDragCancel?.();
+    }
+  };
+
+  /**
+   * Make a drag undoable, together with the change of the selection it started with
+   */
+  private finishNodeDrag({
+    nodes,
+    originalPositions,
+    originalSelection,
+    newSelection,
+  }: NodeDrag): void {
+    const graph = this.container.get<Graph>("graph");
+    const selection = this.container.get<SelectionService>("selection");
+    if (!nodes.every((node) => graph.hasItem(node))) {
+      // Deleted while dragging, e.g. by undoing their creation with the keyboard
+      selection.setSelectedItems(newSelection.filter((item) => graph.hasItem(item)));
+      this.render();
+      return;
+    }
+
+    const newPositions = nodes.map(
+      ({ coordinates }) => new Point(coordinates.x, coordinates.y)
+    );
+    const move = new MoveNodesAction(nodes, originalPositions, newPositions);
+
+    // The changes were already applied while dragging: take them back, such that the
+    // action manager can do them
+    move.undo();
+    selection.setSelectedItems(originalSelection);
+
+    const actions = [new SelectNodesAction(newSelection, true), move].filter((action) =>
+      action.hasEffect()
+    );
+    if (actions.length > 0) {
+      this.container
+        .get<ActionManager>("actionManager")
+        .addAction(new CompositeAction(actions));
+    } else {
+      this.render(); // without the guides
+    }
   }
 
   /**
-   * Detach all event listeners
+   * On macOS, a click with Ctrl opens the context menu, and no mouse up event may follow
    */
-  detachEventListeners(): void {
-    this.canvas.removeEventListener("click", this.handleClick.bind(this));
-    window.removeEventListener("mousedown", this.handleMouseDown.bind(this));
-    window.removeEventListener("mousemove", this.handleMouseMove.bind(this));
-    window.removeEventListener("mouseup", this.handleMouseUp.bind(this));
-  }
+  private handleContextMenu = (): void => {
+    if (this.press && !this.hasDragged) {
+      this.press = null;
+      this.currentMode?.onDragCancel?.();
+    }
+  };
+
+  /**
+   * Let previews follow the modifier keys also while the mouse is not moving
+   */
+  private handleModifierKey = (event: KeyboardEvent): void => {
+    if (GlobalSettings.instance.isScaled || !["Shift", "Alt"].includes(event.key)) {
+      return;
+    }
+    let needsRender = Boolean(this.currentMode?.onModifiersChange?.(getClickModifiers(event)));
+    if (event.key === "Alt" && this.press && this.nodeDrag) {
+      event.preventDefault(); // some browsers open their menu
+      this.moveDraggedNodes(this.press, this.nodeDrag, event.altKey);
+      needsRender = true;
+    }
+    if (needsRender) {
+      this.render();
+    }
+  };
 }

@@ -66,28 +66,16 @@ export function doRandomWalk(startingPoint: Point): {
   const resultingNodes: Node[] = [];
   const resultingEdges: Edge[] = [];
 
-  // Get the vertex property from the UI
-  const vertexRadius = (
-    document.getElementById("vertexRadius") as HTMLInputElement
-  ).valueAsNumber;
-  const vertexStrokeWidth = (
-    document.getElementById("vertexStrokeWidth") as HTMLInputElement
-  ).valueAsNumber;
-  const vertexFill = (
-    document.getElementById("nodeFillColor") as HTMLInputElement
-  ).value;
-  const vertexStroke = (
-    document.getElementById("nodeColor") as HTMLInputElement
-  ).value;
+  const { vertex: vertexStyle, edge: edgeStyle } = GlobalSettings.instance.defaultStyle;
 
   // Create the first node at the starting point
   const firstNode = new Node(
     graph.getNextNodeId(),
     startingPoint,
-    vertexRadius,
-    vertexStrokeWidth,
-    vertexFill,
-    vertexStroke
+    vertexStyle.radius,
+    vertexStyle.strokeWidth,
+    vertexStyle.fillColor,
+    vertexStyle.strokeColor
   );
   resultingNodes.push(firstNode);
 
@@ -98,13 +86,6 @@ export function doRandomWalk(startingPoint: Point): {
   }
   // Start with a random direction (0 to 2π)
   let currentDirection = Math.random() * 2 * Math.PI;
-
-  // Get edge color and width from the UI
-  const edgeColor = (document.getElementById("edgeColor") as HTMLInputElement)
-    .value;
-  const edgeWeight = parseFloat(
-    (document.getElementById("lineWidth") as HTMLInputElement).value
-  );
 
   // Perform the random walk
   for (let i = 0; i < nSteps; i++) {
@@ -143,10 +124,10 @@ export function doRandomWalk(startingPoint: Point): {
     const newNode = new Node(
       graph.getNextNodeId() + i + 1,
       currentPosition,
-      vertexRadius,
-      vertexStrokeWidth,
-      vertexFill,
-      vertexStroke
+      vertexStyle.radius,
+      vertexStyle.strokeWidth,
+      vertexStyle.fillColor,
+      vertexStyle.strokeColor
     );
     resultingNodes.push(newNode);
 
@@ -156,8 +137,8 @@ export function doRandomWalk(startingPoint: Point): {
       previousNode.id,
       newNode.id,
       -1,
-      edgeWeight,
-      edgeColor
+      edgeStyle.weight,
+      edgeStyle.color
     );
     resultingEdges.push(edge);
   }

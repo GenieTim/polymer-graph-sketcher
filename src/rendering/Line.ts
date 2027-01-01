@@ -1,5 +1,5 @@
 import { Point } from "../models/Point";
-import { GlobalSettings } from "../utils/GlobalSettings";
+import { getPeriodicSegments } from "../utils/PeriodicBoundaryConditions";
 import { Drawable } from "./Drawable";
 
 export class Line implements Drawable {
@@ -64,45 +64,35 @@ export class Line implements Drawable {
     return this.to;
   }
 
+  /**
+   * Get the straight lines that this line is drawn along, considering periodic boundaries
+   */
+  getDrawnSegments(): [Point, Point][] {
+    return getPeriodicSegments(this.from, this.to);
+  }
+
+  /** Distance from the centre of the line up to which it is visible */
+  get visibleHalfWidth(): number {
+    return this.lineWidth / 2 + (this.zigZagged ? this.oneZigZagLength : 0);
+  }
+
   draw(ctx: CanvasRenderingContext2D) {
-    const settings = GlobalSettings.instance;
-    // handle PBC if needed
-    var dx = this.to.x - this.from.x;
-    var dy = this.to.y - this.from.y;
-    const yPBC = Math.abs(dy) > 0.5001 * settings.canvasSize.y;
-    const xPBC = Math.abs(dx) > 0.5001 * settings.canvasSize.x;
-    if ((yPBC || xPBC) && !settings.disablePBC) {
+    const segments = this.getDrawnSegments();
+    if (segments.length > 1) {
       // rather than taking the long path, we apply periodic boundary conditions
       // and draw two lines to the boundary instead of the long path
-      [
+      segments.forEach(([from, to]) =>
         new Line(
-          new Point(this.from.x, this.from.y),
-          new Point(
-            this.to.x + settings.canvasSize.x * (xPBC ? (dx < 0 ? 1 : -1) : 0),
-            this.to.y + settings.canvasSize.y * (yPBC ? (dy < 0 ? 1 : -1) : 0)
-          ),
+          from,
+          to,
           this.zigZagged,
           this.color,
           this.lineWidth,
           this.zigzagSpacing,
           this.oneZigZagLength,
           this.straightLengthWhenZigZag
-        ),
-        new Line(
-          new Point(this.to.x, this.to.y),
-          new Point(
-            this.from.x +
-              settings.canvasSize.x * (xPBC ? (dx < 0 ? -1 : 1) : 0),
-            this.from.y + settings.canvasSize.y * (yPBC ? (dy < 0 ? -1 : 1) : 0)
-          ),
-          this.zigZagged,
-          this.color,
-          this.lineWidth,
-          this.zigzagSpacing,
-          this.oneZigZagLength,
-          this.straightLengthWhenZigZag
-        ),
-      ].forEach((line: Line) => line.draw(ctx));
+        ).draw(ctx)
+      );
       return;
     }
 

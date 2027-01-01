@@ -6,6 +6,7 @@
 // Core imports
 import { Container } from "./core/Container";
 import { Application } from "./core/Application";
+import { CommandRegistry } from "./core/CommandRegistry";
 
 // Facade imports
 import { CanvasFacade } from "./facades/CanvasFacade";
@@ -18,6 +19,7 @@ import { GraphOperationsService, FileService } from "./services";
 // Controller imports
 import { CanvasController } from "./controllers/CanvasController";
 import { UIController } from "./controllers/UIController";
+import { PropertiesController } from "./controllers/PropertiesController";
 import { KeyboardController } from "./controllers/KeyboardController";
 
 // Interaction mode imports
@@ -25,24 +27,17 @@ import { InteractionModeFactory } from "./interaction-modes/ModeFactory";
 
 // Existing imports
 import { ActionManager } from "./actions";
-import { Circle, Rectangle, PartialLine } from "./rendering";
-import { graph, Node } from "./models";
+import { graph } from "./models";
 import { GlobalSettings } from "./utils/GlobalSettings";
 import { selection } from "./services/SelectionService";
 import { doRandomWalk, doForceBalanceStep, doPositionEquilibrationStep } from "./services/SimulationService";
 import { StorageService } from "./services/StorageService";
+import { AutoSaveService } from "./services/AutoSaveService";
+import { ExportService } from "./services/ExportService";
+import { registerAppCommands } from "./commands/appCommands";
+import { registerEditorCommands } from "./commands/editorCommands";
+import { UserInterface } from "./ui/UserInterface";
 import "./style.css";
-
-// Action imports for registration
-import {
-  ClearSelectionAction,
-  SelectAllNodesAction,
-  InvertSelectionAction,
-  DeleteNodesAction,
-  AddNodeAction,
-  AddEdgeAction,
-} from "./actions";
-
 /**
  * Bootstrap function - initializes and wires up the entire application
  */
@@ -75,31 +70,17 @@ function bootstrap(): void {
   container.register("movie", movieFacade);
   container.register("graphOperations", graphOperations);
   container.register("fileService", fileService);
+  container.register("exportService", new ExportService(container));
   container.register("settings", settings);
   container.register("graph", graph);
   container.register("selection", selection);
-  container.register("Node", Node);
   container.register("nodeCounter", nodeCounter);
-  container.register("StorageService", StorageService);
-
-  // Register drawable classes (for Application.render)
-  container.register("Circle", Circle);
-  container.register("Rectangle", Rectangle);
-  container.register("PartialLine", PartialLine);
 
   // Register simulation functions
   container.register("simulations", {
     doForceBalanceStep,
     doPositionEquilibrationStep
   });
-
-  // Register action classes (for UIController)
-  container.register("ClearSelectionAction", ClearSelectionAction);
-  container.register("SelectAllNodesAction", SelectAllNodesAction);
-  container.register("InvertSelectionAction", InvertSelectionAction);
-  container.register("DeleteNodesAction", DeleteNodesAction);
-  container.register("AddNodeAction", AddNodeAction);
-  container.register("AddEdgeAction", AddEdgeAction);
 
   // Create Application instance
   const app = new Application(container);
@@ -108,6 +89,12 @@ function bootstrap(): void {
   // Create ActionManager with render callback
   const actionManager = new ActionManager(() => app.render());
   container.register("actionManager", actionManager);
+
+  // Create the commands for menus, buttons and shortcuts
+  const commands = new CommandRegistry();
+  // All changes of the history and the selection are actions
+  actionManager.changes.subscribe(() => commands.changes.notify());
+  container.register("commands", commands);
 
   // Create InteractionModeFactory
   const modeFactory = new InteractionModeFactory(
@@ -119,8 +106,8 @@ function bootstrap(): void {
   );
   container.register("modeFactory", modeFactory);
 
-  // Set default mode
-  modeFactory.setCurrentMode("vertex");
+  registerEditorCommands(container);
+  registerAppCommands(container);
 
   // Create controllers
   const canvasController = new CanvasController(container);
@@ -139,27 +126,7 @@ function bootstrap(): void {
   const loadResult = StorageService.loadState(graph, settings);
   
   if (loadResult.success) {
-    // Update canvas and UI to match loaded settings
-    canvasFacade.resize(settings.canvasSize.x, settings.canvasSize.y);
-    uiFacade.updateSettingsUI(settings);
-    
-    // Update node counter based on loaded graph
-    if (graph.getNrOfNodes() > 0) {
-      const nodeIds = graph.getAllNodeIds();
-      nodeCounter.value = Math.max(...nodeIds) + 1;
-    }
-    
-    // Restore animation data if present
-    if (loadResult.animations) {
-      try {
-        movieFacade.restoreAnimationData(loadResult.animations, graph);
-        console.log("Animation data restored from localStorage");
-      } catch (error) {
-        console.warn("Could not restore animation data:", error);
-        // Continue anyway - animation restoration is not critical
-      }
-    }
-    
+    fileService.adoptDocument(loadResult.animations);
     console.log("Loaded previous state from localStorage");
   } else {
     // Set up initial UI state for new session
@@ -172,25 +139,21 @@ function bootstrap(): void {
   
   app.render();
 
-  // Helper function to get animation data for saving
-  const getAnimationDataForSave = () => {
-    try {
-      return movieFacade.getSerializableAnimationData();
-    } catch (error) {
-      console.warn("Could not get animation data for saving:", error);
-      return null;
-    }
-  };
+  const autoSave = new AutoSaveService(container);
+  container.register("autoSave", autoSave);
 
-  // Save state to localStorage when page is about to unload
-  window.addEventListener("beforeunload", () => {
-    StorageService.saveState(graph, settings, getAnimationDataForSave());
-  });
-  
-  // Also save state periodically (every 30 seconds) as a backup
-  setInterval(() => {
-    StorageService.saveState(graph, settings, getAnimationDataForSave());
-  }, 30000);
+  // Attached last, as they start with showing the loaded state
+  const userInterface = new UserInterface(container);
+  container.register("userInterface", userInterface);
+  userInterface.attachEventListeners();
+  new PropertiesController(container).attachEventListeners();
+
+  // Not before, as the above also notifies about changes
+  autoSave.start(loadResult.success);
+  // The settings for movies are not part of the history
+  document
+    .getElementById("movie-panel")
+    ?.addEventListener("change", () => autoSave.schedule());
 
   console.log("Application initialized successfully");
 }

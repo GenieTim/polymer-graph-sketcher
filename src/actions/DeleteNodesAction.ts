@@ -23,7 +23,7 @@ export class DeleteNodesAction implements Action {
   /**
    * Performs the node deletion by:
    * 1. Collecting all edges and arrows connected to the nodes being deleted
-   * 2. Removing the nodes from the current selection
+   * 2. Removing all of them from the current selection
    * 3. Deleting the nodes from the graph
    */
   do() {
@@ -36,10 +36,12 @@ export class DeleteNodesAction implements Action {
     this.previousSelection = selection.getSelectedItems();
     this.deletedEdges = findConnected(graph.getAllEdges());
     this.deletedArrows = findConnected(graph.getAllArrows());
-    this.affectedNodes.forEach((node) => {
-      selection.removeItem(node);
-      graph.deleteNode(node.id);
-    });
+    this.affectedNodes.forEach((node) => graph.deleteNode(node.id));
+    selection.removeItems([
+      ...this.affectedNodes,
+      ...this.deletedEdges.map(({ item }) => item),
+      ...this.deletedArrows.map(({ item }) => item),
+    ]);
   }
 
   /**

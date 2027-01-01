@@ -11,7 +11,6 @@ import {
 import { SelectionService } from "./SelectionService";
 import { collapseEdgesByColor, removeTwofunctionalNodes } from "../topology";
 import { GlobalSettings, getBoxSize, stepInsideBox } from "../utils";
-import type { UIFacade } from "../facades/UIFacade";
 
 /**
  * Service for graph manipulation operations
@@ -37,7 +36,6 @@ export class GraphOperationsService {
     const graph = this.container.get<Graph>("graph");
     const actionManager = this.container.get<ActionManager>("actionManager");
     const nodeCounter = this.container.get<{ value: number }>("nodeCounter");
-    const uiFacade = this.container.get<UIFacade>("ui");
 
     const selectedNodes = selection.getItemsOfClass(Node);
     const actions: Action[] = [];
@@ -109,8 +107,8 @@ export class GraphOperationsService {
         );
 
         actions.push(
-          new AddNodeAction(newNodeId, { x: newNodeX, y: newNodeY }, uiFacade),
-          new AddEdgeAction(node, [newNode], uiFacade)
+          new AddNodeAction(newNodeId, { x: newNodeX, y: newNodeY }),
+          new AddEdgeAction(node, [newNode])
         );
       }
     });
@@ -140,6 +138,10 @@ export class GraphOperationsService {
    * Merge/collapse edges by color
    */
   mergeEdgesByColor(color: string): void {
+    const graph = this.container.get<Graph>("graph");
+    if (!graph.getAllEdges().some((edge) => edge.color === color)) {
+      return;
+    }
     this.mutateGraph(() => collapseEdgesByColor(color));
   }
 
@@ -168,6 +170,5 @@ export class GraphOperationsService {
 
     this.mutateGraph(() => graph.clear());
     modeFactory.setCurrentMode("vertex");
-    this.container.get<UIFacade>("ui").setValue("modeSwitch", "vertex");
   }
 }

@@ -91,13 +91,65 @@ export class CanvasFacade {
   }
 
   /**
-   * Convert client coordinates to canvas coordinates
+   * Convert client coordinates, e.g. of mouse events, to canvas coordinates.
+   * Works wherever the canvas is scrolled to, and at whichever size it is displayed.
    */
   clientToCanvasCoordinates(clientX: number, clientY: number): Point {
-    return new Point(
-      clientX - this.canvas.offsetLeft + window.scrollX,
-      clientY - this.canvas.offsetTop + window.scrollY
-    );
+    const { x, y } = this.getDisplayMapping();
+    return new Point((clientX - x.origin) * x.scale, (clientY - y.origin) * y.scale);
+  }
+
+  /**
+   * Get the size of a pixel on the screen (a CSS pixel), in canvas units
+   */
+  getPixelSize(): number {
+    const { x, y } = this.getDisplayMapping();
+    return Math.max(x.scale, y.scale);
+  }
+
+  /**
+   * Get, for each axis, the client coordinate at which the canvas is displayed to start, and
+   * the number of canvas units per pixel
+   */
+  private getDisplayMapping(): Record<"x" | "y", { origin: number; scale: number }> {
+    const canvas = this.canvas;
+    const rect = canvas.getBoundingClientRect();
+    const getMapping = (
+      start: number,
+      displayedSize: number,
+      layoutSize: number,
+      innerSize: number,
+      borderStart: number,
+      canvasSize: number
+    ) => {
+      // The layout sizes, including those of the border, do not consider CSS transforms
+      const transformScale = displayedSize / layoutSize || 1;
+      const contentSize = displayedSize - (layoutSize - innerSize) * transformScale;
+      return {
+        origin: start + borderStart * transformScale,
+        // Without any size, e.g. if the canvas is hidden, assume that it is not scaled
+        scale: contentSize > 0 ? canvasSize / contentSize : 1,
+      };
+    };
+
+    return {
+      x: getMapping(
+        rect.left,
+        rect.width,
+        canvas.offsetWidth || rect.width,
+        canvas.clientWidth || rect.width,
+        canvas.clientLeft,
+        canvas.width
+      ),
+      y: getMapping(
+        rect.top,
+        rect.height,
+        canvas.offsetHeight || rect.height,
+        canvas.clientHeight || rect.height,
+        canvas.clientTop,
+        canvas.height
+      ),
+    };
   }
 
   /**

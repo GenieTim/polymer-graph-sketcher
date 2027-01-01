@@ -126,12 +126,15 @@ export function diffGraphStates(start: GraphState, end: GraphState): GraphStateD
  * Apply a graph state to the actual graph
  */
 export function applyGraphState(graph: Graph, state: GraphState): void {
+  // States of older files do not contain the shape of bonds: keep the current one then
+  const { zigzagSpacing, zigzagLength, zigzagEndLengths } = graph;
+
   // Clear existing state
   graph.clear();
 
-  graph.zigzagSpacing = state.zigzagSpacing ?? graph.zigzagSpacing;
-  graph.zigzagLength = state.zigzagLength ?? graph.zigzagLength;
-  graph.zigzagEndLengths = state.zigzagEndLengths ?? graph.zigzagEndLengths;
+  graph.zigzagSpacing = state.zigzagSpacing ?? zigzagSpacing;
+  graph.zigzagLength = state.zigzagLength ?? zigzagLength;
+  graph.zigzagEndLengths = state.zigzagEndLengths ?? zigzagEndLengths;
   
   // Add nodes
   state.nodes.forEach((nodeData, nodeId) => {

@@ -6,13 +6,18 @@ import { Drawable } from "../rendering/Drawable";
 import { Circle } from "../rendering/Circle";
 import { Line } from "../rendering/Line";
 import { ArrowLine } from "../rendering/ArrowLine";
+import { Colour } from "../utils/Colour";
 import { GlobalSettings } from "../utils/GlobalSettings";
+import { getDistanceToSegment } from "../utils/geometry";
 
 /** Distance by which an arrow is moved to the side if there is an edge between the same nodes */
 const ARROW_EDGE_OFFSET = 10;
 
-/** Minimum distance within which a node is found by its coordinates */
-const MIN_NODE_HIT_RADIUS = 5;
+/** Distance within which items are found by their coordinates, in pixels on the screen */
+const MIN_HIT_DISTANCE = 5;
+
+/** The shape of bonds, in canvas units */
+const DEFAULT_BOND_SHAPE = { zigzagSpacing: 4, zigzagLength: 3, zigzagEndLengths: 1.5 };
 
 /**
  * The complete state of a graph at some point in time.
@@ -42,6 +47,11 @@ export function getVisibleNodeRadius(node: Node): number {
   return node.radius + node.strokeWidth / 2;
 }
 
+/** Identifies the two nodes that an edge or arrow connects, regardless of its direction */
+function getPairKey({ fromId, toId }: Edge | Arrow): string {
+  return `${Math.min(fromId, toId)}-${Math.max(fromId, toId)}`;
+}
+
 /**
  * A class representing a graph with nodes and edges.
  */
@@ -50,9 +60,9 @@ export class Graph {
   private edges: Edge[];
   private arrows: Arrow[];
   private scalingFactor: Point;
-  public zigzagSpacing: number = 4;
-  public zigzagLength: number = 3;
-  public zigzagEndLengths: number = 1.5;
+  public zigzagSpacing: number = DEFAULT_BOND_SHAPE.zigzagSpacing;
+  public zigzagLength: number = DEFAULT_BOND_SHAPE.zigzagLength;
+  public zigzagEndLengths: number = DEFAULT_BOND_SHAPE.zigzagEndLengths;
   private maxNodeId = 0;
 
   constructor() {
@@ -62,10 +72,14 @@ export class Graph {
     this.scalingFactor = new Point(1, 1);
   }
 
+  /**
+   * Remove everything, and go back to the default shape of bonds
+   */
   clear(): void {
     this.nodes = {};
     this.edges = [];
     this.arrows = [];
+    Object.assign(this, DEFAULT_BOND_SHAPE);
   }
 
   setNode(node: Node): void {
@@ -76,7 +90,7 @@ export class Graph {
   addEdge(
     fromId: number,
     toId: number,
-    color: string = "#000",
+    color: string = "#000000",
     weight: number = 1
   ): number {
     if (!(fromId in this.nodes) || !(toId in this.nodes)) {
@@ -133,7 +147,7 @@ export class Graph {
   addArrow(
     fromId: number,
     toId: number,
-    color: string = "#000",
+    color: string = "#000000",
     width: number = 2,
     headAtStart: boolean = false,
     headAtEnd: boolean = true
@@ -150,18 +164,6 @@ export class Graph {
 
   getArrowsInvolvingNode(id: number): Arrow[] {
     return this.arrows.filter((arrow) => arrow.fromId === id || arrow.toId === id);
-  }
-
-  getArrowsInvolvingNodes(ids: number[]): Arrow[] {
-    return this.arrows.filter(
-      (arrow) => ids.includes(arrow.fromId) && ids.includes(arrow.toId)
-    );
-  }
-
-  getArrowsWithBothEndsInNodes(nodeIds: number[]): Arrow[] {
-    return this.arrows.filter(
-      (arrow) => nodeIds.includes(arrow.fromId) && nodeIds.includes(arrow.toId)
-    );
   }
 
   deleteArrow(arrowId: number | Arrow): Arrow {
@@ -233,12 +235,6 @@ export class Graph {
     return this.edges.filter((edge) => edge.fromId === id || edge.toId === id);
   }
 
-  getEdgesInvolvingNodes(ids: number[]): Edge[] {
-    return this.edges.filter(
-      (edge) => ids.includes(edge.fromId) && ids.includes(edge.toId)
-    );
-  }
-
   cleanupEdges(): void {
     this.edges = this.edges.filter((edge) => edge.fromId !== edge.toId);
     this.arrows = this.arrows.filter((arrow) => arrow.fromId !== arrow.toId);
@@ -247,10 +243,7 @@ export class Graph {
   removeDuplicateEdges(): void {
     const seen = new Set();
     this.edges = this.edges.filter((edge) => {
-      const combinedId = `${Math.min(edge.fromId, edge.toId)}-${Math.max(
-        edge.fromId,
-        edge.toId
-      )}`;
+      const combinedId = getPairKey(edge);
       if (seen.has(combinedId)) {
         return false;
       }
@@ -259,16 +252,8 @@ export class Graph {
     });
   }
 
-  getEdgesWithBothEndsInNodes(nodeIds: number[]): Edge[] {
-    return this.edges.filter(
-      (edge) => nodeIds.includes(edge.fromId) && nodeIds.includes(edge.toId)
-    );
-  }
-
   fromJSON(json: any): void {
-    this.nodes = {};
-    this.edges = [];
-    this.arrows = [];
+    this.clear();
 
     for (const [, node] of Object.entries(json.nodes)) {
       this.setNode(
@@ -277,14 +262,14 @@ export class Graph {
           (node as any).coordinates,
           (node as any).radius,
           (node as any).strokeWidth,
-          (node as any).fillColor,
-          (node as any).strokeColor
+          Colour.normalise((node as any).fillColor),
+          Colour.normalise((node as any).strokeColor)
         )
       );
     }
 
     for (const edge of json.edges) {
-      this.addEdge(edge.fromId, edge.toId, edge.color, edge.weight);
+      this.addEdge(edge.fromId, edge.toId, Colour.normalise(edge.color), edge.weight);
     }
 
     if (json.arrows) {
@@ -292,7 +277,7 @@ export class Graph {
         this.addArrow(
           arrow.fromId,
           arrow.toId,
-          arrow.color,
+          Colour.normalise(arrow.color),
           arrow.width,
           arrow.headAtStart,
           arrow.headAtEnd
@@ -320,6 +305,72 @@ export class Graph {
     this.cleanupEdges();
   }
 
+  private getScalingFactor1D(): number {
+    return Math.max(this.scalingFactor.x, this.scalingFactor.y);
+  }
+
+  private getScaledCoordinates({ coordinates }: Node): Point {
+    return new Point(coordinates.x * this.scalingFactor.x, coordinates.y * this.scalingFactor.y);
+  }
+
+  /**
+   * Create the drawable of an edge
+   */
+  private createEdgeLine(edge: Edge): Line {
+    const scalingFactor1D = this.getScalingFactor1D();
+    return new Line(
+      this.getScaledCoordinates(this.getNode(edge.fromId)),
+      this.getScaledCoordinates(this.getNode(edge.toId)),
+      true,
+      edge.color,
+      edge.weight * scalingFactor1D,
+      this.zigzagSpacing * scalingFactor1D,
+      this.zigzagLength * scalingFactor1D,
+      this.zigzagEndLengths * scalingFactor1D
+    );
+  }
+
+  /**
+   * Create the drawables of all arrows. Looks up the edges next to them only once, as
+   * searching all edges for each arrow is slow.
+   */
+  private createArrowLines(): ArrowLine[] {
+    const connectedPairs = new Set(this.arrows.length > 0 ? this.edges.map(getPairKey) : []);
+    return this.arrows.map((arrow) =>
+      this.createArrowLine(arrow, connectedPairs.has(getPairKey(arrow)))
+    );
+  }
+
+  /**
+   * Create the drawable of an arrow
+   */
+  private createArrowLine(
+    arrow: Arrow,
+    isNextToEdge: boolean = this.hasEdgeBetween(arrow.fromId, arrow.toId)
+  ): ArrowLine {
+    const scalingFactor1D = this.getScalingFactor1D();
+    const fromNode = this.getNode(arrow.fromId);
+    const toNode = this.getNode(arrow.toId);
+    return new ArrowLine(
+      this.getScaledCoordinates(fromNode),
+      this.getScaledCoordinates(toNode),
+      arrow.color,
+      arrow.width * scalingFactor1D,
+      arrow.headAtStart,
+      arrow.headAtEnd,
+      isNextToEdge ? getArrowEdgeOffset() : 0,
+      getVisibleNodeRadius(fromNode) * scalingFactor1D,
+      getVisibleNodeRadius(toNode) * scalingFactor1D
+    );
+  }
+
+  /**
+   * Get the drawable of an edge or arrow, which tells where it is visible
+   */
+  createConnectionLine(item: Edge | Arrow): Line | ArrowLine {
+    return item instanceof Edge ? this.createEdgeLine(item) : this.createArrowLine(item);
+  }
+
   /**
    * Transforms the graph into a list of drawable objects (objects with a `draw(ctx)` method)
    * for rendering.
@@ -331,137 +382,110 @@ export class Graph {
    * does not exist in the graph.
    */
   toDrawables(): Drawable[] {
-    const drawables: Drawable[] = [];
-    const scalingFactor1D = Math.max(
-      this.scalingFactor.x,
-      this.scalingFactor.y
-    );
+    return [...this.createConnectionDrawables(), ...this.createNodeDrawables()];
+  }
 
-    // first the edges to hide them behind the nodes
-    for (const edge of this.edges) {
-      const fromNode = this.getNode(edge.fromId);
-      const toNode = this.getNode(edge.toId);
-      if (fromNode && toNode) {
-        const scaledCoordinatesFrom = new Point(
-          fromNode.coordinates.x * this.scalingFactor.x,
-          fromNode.coordinates.y * this.scalingFactor.y
-        );
-        const scaledCoordinatesTo = new Point(
-          toNode.coordinates.x * this.scalingFactor.x,
-          toNode.coordinates.y * this.scalingFactor.y
-        );
+  /** The edges, and the arrows above them. Both are drawn first, to hide them behind the nodes. */
+  createConnectionDrawables(): Drawable[] {
+    return [...this.edges.map((edge) => this.createEdgeLine(edge)), ...this.createArrowLines()];
+  }
 
-        drawables.push(
-          new Line(
-            scaledCoordinatesFrom,
-            scaledCoordinatesTo,
-            true,
-            edge.color,
-            edge.weight * scalingFactor1D,
-            this.zigzagSpacing * scalingFactor1D,
-            this.zigzagLength * scalingFactor1D,
-            this.zigzagEndLengths * scalingFactor1D
-          )
-        );
-      } else {
-        throw new Error(
-          `Node with id ${edge.fromId} or ${edge.toId} does not exist in the graph.`
-        );
-      }
-    }
-
-    // then the arrows (after edges but before nodes)
-    for (const arrow of this.arrows) {
-      const fromNode = this.getNode(arrow.fromId);
-      const toNode = this.getNode(arrow.toId);
-      if (fromNode && toNode) {
-        const scaledCoordinatesFrom = new Point(
-          fromNode.coordinates.x * this.scalingFactor.x,
-          fromNode.coordinates.y * this.scalingFactor.y
-        );
-        const scaledCoordinatesTo = new Point(
-          toNode.coordinates.x * this.scalingFactor.x,
-          toNode.coordinates.y * this.scalingFactor.y
-        );
-
-        // Check if an edge exists between the same nodes
-        const hasEdge = this.hasEdgeBetween(arrow.fromId, arrow.toId);
-        const offset = hasEdge ? getArrowEdgeOffset() : 0;
-
-        drawables.push(
-          new ArrowLine(
-            scaledCoordinatesFrom,
-            scaledCoordinatesTo,
-            arrow.color,
-            arrow.width * scalingFactor1D,
-            arrow.headAtStart,
-            arrow.headAtEnd,
-            offset,
-            getVisibleNodeRadius(fromNode) * scalingFactor1D,
-            getVisibleNodeRadius(toNode) * scalingFactor1D
-          )
-        );
-      } else {
-        throw new Error(
-          `Node with id ${arrow.fromId} or ${arrow.toId} does not exist in the graph.`
-        );
-      }
-    }
-
-    // then the nodes
-    for (const node of Object.values(this.nodes)) {
-      const scaledCoordinates = new Point(
-        node.coordinates.x * this.scalingFactor.x,
-        node.coordinates.y * this.scalingFactor.y
-      );
-      drawables.push(
+  createNodeDrawables(): Drawable[] {
+    const scalingFactor1D = this.getScalingFactor1D();
+    return this.getAllNodes().map(
+      (node) =>
         new Circle(
-          scaledCoordinates,
+          this.getScaledCoordinates(node),
           node.radius * scalingFactor1D,
           node.strokeWidth * scalingFactor1D,
           node.fillColor,
           node.strokeColor
         )
-      );
-    }
-
-    return drawables;
+    );
   }
 
   /**
-   * Finds a node in the graph based on given coordinates.
+   * Finds nodes in the graph based on given coordinates.
    *
-   * @param {number} x - The x-coordinate to search for.
-   * @param {number} y - The y-coordinate to search for.
-   * @returns {Node[]} The nodes found at the given coordinates, or an empty array if the coordinates are neither on a node nor within 5 units of its center.
+   * @param x - The x-coordinate to search for.
+   * @param y - The y-coordinate to search for.
+   * @param pixelSize - The size of a pixel on the screen, in canvas units: small nodes are
+   *                    also found a few pixels next to them.
+   * @returns The nodes at the given coordinates
    */
-  findNodesByCoordinates(x: number, y: number): Node[] {
-    let results: Node[] = [];
-    for (const [, node] of Object.entries(this.nodes)) {
-      const distance = Math.sqrt(
-        Math.pow(node.coordinates.x - x, 2) +
-          Math.pow(node.coordinates.y - y, 2)
-      );
-
-      if (distance <= Math.max(MIN_NODE_HIT_RADIUS, node.radius)) {
-        results.push(node);
-      }
-    }
-
-    return results;
+  findNodesByCoordinates(x: number, y: number, pixelSize: number = 1): Node[] {
+    return this.getAllNodes().filter(
+      ({ coordinates, radius }) =>
+        Math.hypot(coordinates.x - x, coordinates.y - y) <=
+        Math.max(MIN_HIT_DISTANCE * pixelSize, radius)
+    );
   }
 
   /**
    * Finds the node that is visible at the given coordinates, i.e., the one drawn last.
    * Nodes that are only close to the coordinates are used if there is none.
    */
-  findNodeByCoordinates(x: number, y: number): Node | null {
-    const nodes = this.findNodesByCoordinates(x, y).reverse();
+  findNodeByCoordinates(x: number, y: number, pixelSize: number = 1): Node | null {
+    const nodes = this.findNodesByCoordinates(x, y, pixelSize).reverse();
     const visible = nodes.find(
       (node) =>
         Math.hypot(node.coordinates.x - x, node.coordinates.y - y) <= node.radius
     );
     return visible ?? nodes[0] ?? null;
+  }
+
+  /**
+   * Finds the edges and arrows at the given coordinates, where they are actually drawn.
+   * Those that are only within a few pixels are found, too.
+   *
+   * @param pixelSize - The size of a pixel on the screen, in canvas units
+   * @returns The closest one first. Of several that are visible there, the one on top
+   *          is first, so that arrows come before edges.
+   */
+  findConnectionsByCoordinates(x: number, y: number, pixelSize: number = 1): (Arrow | Edge)[] {
+    const point = new Point(x, y);
+    const tolerance = MIN_HIT_DISTANCE * pixelSize;
+    const hits: { item: Arrow | Edge; gap: number }[] = [];
+    const test = (item: Arrow | Edge, line: Line | ArrowLine) => {
+      const distance = Math.min(
+        ...line.getDrawnSegments().map(([from, to]) => getDistanceToSegment(point, from, to))
+      );
+      if (distance <= Math.max(tolerance, line.visibleHalfWidth)) {
+        hits.push({ item, gap: Math.max(0, distance - line.visibleHalfWidth) });
+      }
+    };
+
+    this.edges.forEach((edge) => test(edge, this.createEdgeLine(edge)));
+    this.createArrowLines().forEach((line, i) => test(this.arrows[i], line));
+    // In reverse, as the last one is drawn on top (sorting keeps the order of equal ones)
+    return hits
+      .reverse()
+      .sort((a, b) => a.gap - b.gap)
+      .map(({ item }) => item);
+  }
+
+  /**
+   * Finds what a click at the given coordinates is meant for: the node there, else the
+   * arrow or edge
+   */
+  findItemByCoordinates(x: number, y: number, pixelSize: number = 1): Node | Arrow | Edge | null {
+    return (
+      this.findNodeByCoordinates(x, y, pixelSize) ??
+      this.findConnectionsByCoordinates(x, y, pixelSize)[0] ??
+      null
+    );
+  }
+
+  /**
+   * Whether an item is part of the graph, and not e.g. deleted
+   */
+  hasItem(item: unknown): boolean {
+    if (item instanceof Node) {
+      return this.nodes[item.id] === item;
+    }
+    return item instanceof Edge
+      ? this.edges.includes(item)
+      : item instanceof Arrow && this.arrows.includes(item);
   }
 
   /**
@@ -522,6 +546,16 @@ export class Graph {
     const edge = this.edges[edgeId];
     this.edges.splice(edgeId, 1);
     return edge;
+  }
+
+  /** Add existing edges on top of all others, e.g. to redo their creation */
+  appendEdges(edges: Edge[]): void {
+    edges.forEach((edge) => this.edges.push(edge));
+  }
+
+  /** Add existing arrows on top of all others, e.g. to redo their creation */
+  appendArrows(arrows: Arrow[]): void {
+    arrows.forEach((arrow) => this.arrows.push(arrow));
   }
 
   /**

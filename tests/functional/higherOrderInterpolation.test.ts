@@ -206,7 +206,6 @@ describe('Higher-Order Interpolation', () => {
       const json = {
         canvasSize: { x: 800, y: 600 },
         backgroundColor: '#FFFFFF',
-        imageScaleFactor: 10,
         interpolationMode: 'cubic'
       };
 

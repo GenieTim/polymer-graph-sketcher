@@ -24,6 +24,20 @@ export class MoveNodesAction implements Action {
     this.newPositions = newPositions.map(p => new Point(p.x, p.y));
   }
 
+  hasEffect(): boolean {
+    return this.newPositions.some(
+      ({ x, y }, i) => x !== this.originalPositions[i].x || y !== this.originalPositions[i].y
+    );
+  }
+
+  /** Whether this action moves exactly the given nodes */
+  concerns(nodes: Node[]): boolean {
+    return (
+      nodes.length === this.affectedNodes.length &&
+      nodes.every((node) => this.affectedNodes.includes(node))
+    );
+  }
+
   /**
    * Performs the move by setting each node to its new position.
    */

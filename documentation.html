@@ -104,183 +104,196 @@ svg { z-index: 99; position: fixed; border: 0px; top: 0px; right: 0; }
       Create 2D sketches of Polymers:
       With this software, you can sketch bead-spring networks in 2D.
     </p>
+    <p>
+      <img src="./examples/demo.gif" alt="Loading an example network, moving a crosslink, relaxing the network, and exporting it as an image">
+    </p>
     <p>Example:</p>
     <p>
       <img src="./examples/graph-example-1.svg" alt="Illustration of a bead-spring model created with this software">
     </p>
     <h2 id="contents"><a class="anchor" aria-hidden="true" tabindex="-1" href="#contents"><span class="octicon octicon-link"></span></a>Contents</h2>
     <ul>
-      <li><a href="#polymer-graph-sketcher">Polymer Graph Sketcher</a>
+      <li><a href="#usage">Usage</a>
         <ul>
-          <li><a href="#contents">Contents</a></li>
-          <li><a href="#usage">Usage</a>
-            <ul>
-              <li><a href="#interface-overview">Interface Overview</a></li>
-              <li><a href="#drawing-modes">Drawing Modes</a></li>
-              <li><a href="#settings">Settings</a>
-                <ul>
-                  <li><a href="#edge-settings">Edge Settings</a></li>
-                  <li><a href="#vertex-settings">Vertex Settings</a></li>
-                  <li><a href="#canvas-settings">Canvas Settings</a></li>
-                </ul>
-              </li>
-              <li><a href="#generators">Generators</a>
-                <ul>
-                  <li><a href="#random-walk-generator">Random Walk Generator</a></li>
-                  <li><a href="#side-chain-generator">Side Chain Generator</a></li>
-                </ul>
-              </li>
-              <li><a href="#tools">Tools</a></li>
-              <li><a href="#auto-save-and-state-persistence">Auto-Save and State Persistence</a></li>
-              <li><a href="#export-options">Export Options</a></li>
-              <li><a href="#movie-recording">Movie Recording</a>
-                <ul>
-                  <li><a href="#how-to-use">How to Use</a></li>
-                </ul>
-              </li>
-            </ul>
-          </li>
-          <li><a href="#keyboard-shortcuts">Keyboard Shortcuts</a>
-            <ul>
-              <li><a href="#general-actions">General Actions</a></li>
-              <li><a href="#interaction-modes">Interaction Modes</a></li>
-            </ul>
-          </li>
-          <li><a href="#development">Development</a></li>
-          <li><a href="#acknowledgement">Acknowledgement</a></li>
+          <li><a href="#interface-overview">Interface Overview</a></li>
+          <li><a href="#examples">Examples</a></li>
+          <li><a href="#drawing-tools">Drawing Tools</a></li>
+          <li><a href="#selecting">Selecting</a></li>
+          <li><a href="#editing">Editing</a></li>
+          <li><a href="#zoom-and-snapping">Zoom and Snapping</a></li>
+          <li><a href="#properties">Properties</a></li>
+          <li><a href="#generators">Generators</a></li>
+          <li><a href="#simulation-and-clean-up">Simulation and Clean-Up</a></li>
+          <li><a href="#saving-and-opening">Saving and Opening</a></li>
+          <li><a href="#exporting-images">Exporting Images</a></li>
+          <li><a href="#movie-recording">Movie Recording</a></li>
         </ul>
       </li>
+      <li><a href="#keyboard-shortcuts">Keyboard Shortcuts</a></li>
+      <li><a href="#citing">Citing</a></li>
+      <li><a href="#development">Development</a></li>
+      <li><a href="#acknowledgement">Acknowledgement</a></li>
     </ul>
     <h2 id="usage"><a class="anchor" aria-hidden="true" tabindex="-1" href="#usage"><span class="octicon octicon-link"></span></a>Usage</h2>
     <p>This app is published here: <a href="https://genietim.github.io/polymer-graph-sketcher/">polymer-graph-sketcher</a>.</p>
-    <p>It is free to use, but you are asked to cite this repository when you publish images generated with it.</p>
+    <p>It is free to use, but you are asked to <a href="#citing">cite it</a> when you publish images generated with it.</p>
     <h3 id="interface-overview"><a class="anchor" aria-hidden="true" tabindex="-1" href="#interface-overview"><span class="octicon octicon-link"></span></a>Interface Overview</h3>
-    <p>The Polymer Graph Sketcher interface consists of a canvas where you draw your polymer graphs, and a control panel with various settings and tools.</p>
-    <p>
-      Note that you can only select vertices/nodes, and not edges.
-      Edges are selected by the two connected vertices/nodes.
-    </p>
-    <h3 id="drawing-modes"><a class="anchor" aria-hidden="true" tabindex="-1" href="#drawing-modes"><span class="octicon octicon-link"></span></a>Drawing Modes</h3>
-    <p>You can switch between different drawing modes using the dropdown menu or keyboard shortcuts:</p>
     <ul>
-      <li>Add vertex (V): Add individual nodes to your graph. For settings, see <a href="#vertex-settings">Vertex Settings</a></li>
-      <li>Add random walk (R): Generate a chain of connected nodes, see <a href="#random-walk-generator">Random Walk Generator</a></li>
-      <li>Select vertices (S): Select individual nodes; adds the node you click on to the selection</li>
-      <li>Select chains (H): Select entire chains of nodes; selects all nodes connected to the one you click on</li>
-      <li>Add edge (E): Connect existing nodes with edges. To adjust these, see <a href="#edge-settings">Edge Settings</a></li>
-      <li>Delete vertex (D): Remove nodes from the graph. Deletes the nodes you click on.</li>
-      <li>Delete edge (L): Remove edges from the graph: deletes the edges between the nodes you select.</li>
+      <li><strong>Top</strong>: the menus with all commands and their shortcuts, undo and redo, and the export button</li>
+      <li><strong>Left</strong>: the <a href="#drawing-tools">drawing tools</a></li>
+      <li><strong>Right</strong>: the side panel with the tabs "Properties", "Generate" and "Tools". The button at the top right hides and shows it; in narrow windows, it is hidden at first</li>
+      <li><strong>Bottom</strong>: what the current tool does, the size of the graph, the zoom level, and whether your drawing is saved in this browser</li>
     </ul>
-    <h3 id="settings"><a class="anchor" aria-hidden="true" tabindex="-1" href="#settings"><span class="octicon octicon-link"></span></a>Settings</h3>
-    <h4 id="edge-settings"><a class="anchor" aria-hidden="true" tabindex="-1" href="#edge-settings"><span class="octicon octicon-link"></span></a>Edge Settings</h4>
-    <p>These settings affect both new as well as edges between the currently selected nodes.</p>
+    <h3 id="examples"><a class="anchor" aria-hidden="true" tabindex="-1" href="#examples"><span class="octicon octicon-link"></span></a>Examples</h3>
+    <p>An empty drawing offers examples to start from: a linear chain, a polymer network, a bottlebrush and a star polymer. Later, find them under "Generate > Examples…". Loading one replaces your drawing, which you can undo.</p>
+    <h3 id="drawing-tools"><a class="anchor" aria-hidden="true" tabindex="-1" href="#drawing-tools"><span class="octicon octicon-link"></span></a>Drawing Tools</h3>
     <ul>
-      <li>Edge color: Choose the color for edges</li>
-      <li>Line width: Set the thickness of the edges</li>
+      <li><strong>Select</strong> (<code>S</code>): Select and move items, see <a href="#selecting">Selecting</a></li>
+      <li><strong>Add vertex</strong> (<code>V</code>): Click on the canvas to add a vertex</li>
+      <li><strong>Add edge</strong> (<code>E</code>): Click a vertex, then the one to connect it to</li>
+      <li><strong>Add arrow</strong> (<code>Shift+A</code>): Click the vertex where the arrow starts, then the one where it ends</li>
+      <li><strong>Add random walk</strong> (<code>R</code>): Click where a chain of connected vertices starts, see <a href="#generators">Generators</a></li>
+      <li><strong>Erase</strong> (<code>X</code>): Click a vertex, edge or arrow to delete it</li>
     </ul>
-    <h4 id="vertex-settings"><a class="anchor" aria-hidden="true" tabindex="-1" href="#vertex-settings"><span class="octicon octicon-link"></span></a>Vertex Settings</h4>
-    <p>These settings affect both new as well as currently selected nodes/vertices.</p>
+    <h3 id="selecting"><a class="anchor" aria-hidden="true" tabindex="-1" href="#selecting"><span class="octicon octicon-link"></span></a>Selecting</h3>
+    <p>With the select tool:</p>
     <ul>
-      <li>Vertex radius: Set the size of the nodes</li>
-      <li>Vertex fill color: Choose the interior color of nodes</li>
-      <li>Vertex stroke width: Set the thickness of the node outline</li>
-      <li>Vertex stroke color: Choose the color for the node outline</li>
+      <li>Click a vertex, edge or arrow to select only that one</li>
+      <li>Hold <code>Shift</code> (or <code>Ctrl/Cmd</code>) to add to the selection, or to remove from it</li>
+      <li>Double-click to select the whole chain</li>
+      <li>Drag a box around vertices to select them</li>
+      <li>Click on the empty canvas to clear the selection</li>
+      <li>Drag a selected vertex to move all selected ones</li>
     </ul>
-    <h4 id="canvas-settings"><a class="anchor" aria-hidden="true" tabindex="-1" href="#canvas-settings"><span class="octicon octicon-link"></span></a>Canvas Settings</h4>
-    <ul>
-      <li>Canvas width and height: Adjust the size of the drawing area</li>
-      <li>Resize elements: Toggle whether elements should resize when the canvas is resized</li>
-      <li>Background color: Set the canvas background color</li>
-      <li>Border color: Set the color of the box border</li>
-    </ul>
+    <p>Edges and arrows also count as selected if both of their ends are.</p>
+    <h3 id="editing"><a class="anchor" aria-hidden="true" tabindex="-1" href="#editing"><span class="octicon octicon-link"></span></a>Editing</h3>
+    <p>Copy, cut, paste, duplicate and delete what is selected with the "Edit" menu or the usual shortcuts. All changes can be undone.</p>
+    <h3 id="zoom-and-snapping"><a class="anchor" aria-hidden="true" tabindex="-1" href="#zoom-and-snapping"><span class="octicon octicon-link"></span></a>Zoom and Snapping</h3>
+    <p>Zoom with the "View" menu or the buttons at the bottom right; "Fit to window" shows the whole canvas. Zooming does not change exported images. "Snap to grid" and "Snap to vertices", also in the "View" menu, help to align vertices.</p>
+    <h3 id="properties"><a class="anchor" aria-hidden="true" tabindex="-1" href="#properties"><span class="octicon octicon-link"></span></a>Properties</h3>
+    <p>This tab shows and changes the style of the selected items, and tells which ones. "mixed" means that they differ.</p>
+    <p>If the current tool draws something that is not selected, the tab shows the style of <em>new</em> items instead. To draw in the style of the selected items, click "Use as default".</p>
+    <p>With nothing selected, it also shows the settings of the canvas: its size, whether the elements resize with it, and the colours of the background and the border.</p>
     <h3 id="generators"><a class="anchor" aria-hidden="true" tabindex="-1" href="#generators"><span class="octicon octicon-link"></span></a>Generators</h3>
-    <h4 id="random-walk-generator"><a class="anchor" aria-hidden="true" tabindex="-1" href="#random-walk-generator"><span class="octicon octicon-link"></span></a>Random Walk Generator</h4>
+    <p>In the "Generate" tab:</p>
     <ul>
-      <li>Step size: Set the distance between nodes in the random walk</li>
-      <li>Maximum step angle: Set the maximum angle change between steps</li>
-      <li>Number of steps: Set how many nodes to generate in the walk</li>
+      <li><strong>Random walk</strong>, used by the tool of that name: the distance between the vertices, the maximum angle between steps, and the number of steps</li>
+      <li><strong>Side chains</strong>, added to the selected vertices with exactly two neighbours: their length, how likely they are to spawn, and the randomness of their length and angle</li>
     </ul>
-    <h4 id="side-chain-generator"><a class="anchor" aria-hidden="true" tabindex="-1" href="#side-chain-generator"><span class="octicon octicon-link"></span></a>Side Chain Generator</h4>
+    <h3 id="simulation-and-clean-up"><a class="anchor" aria-hidden="true" tabindex="-1" href="#simulation-and-clean-up"><span class="octicon octicon-link"></span></a>Simulation and Clean-Up</h3>
+    <p>In the "Tools" tab and menu:</p>
     <ul>
-      <li>Side-chain length: Set the length of generated side chains</li>
-      <li>Side-chain spawn probability: Set how likely side chains are to spawn</li>
-      <li>Side-chain length randomness: Add variability to side chain lengths</li>
-      <li>Side-chain angle randomness: Add variability to side chain angles</li>
+      <li>Force balance: Adjust vertex positions to balance forces in the graph, similar to what's documented <a href="https://pubs.acs.org/doi/10.1021/acs.macromol.9b01766">here</a></li>
+      <li>Position equilibration: Refine vertex positions by moving them away from each other, at most one radius approximately</li>
+      <li>Disable periodic boundaries: Turn off the periodic boundary conditions (PBC). The simulation tools then use the direct distances between vertices, which stay in the box rather than wrapping around to the other side</li>
+      <li>Remove duplicate edges: Eliminate further edges between the same two vertices</li>
+      <li>Remove self-edges: Remove edges that connect a vertex to itself</li>
+      <li>Remove bifunctional nodes: Remove vertices that have exactly two connections, and merge these two to one</li>
+      <li>Merge edges by colour: Combine the edges of the chosen colour</li>
+      <li>Select by stroke colour: Select vertices by the colour of their outline</li>
     </ul>
-    <h3 id="tools"><a class="anchor" aria-hidden="true" tabindex="-1" href="#tools"><span class="octicon octicon-link"></span></a>Tools</h3>
-    <p>These tools can be undone like any other change (<code>Ctrl/Cmd + z</code>).</p>
+    <h3 id="saving-and-opening"><a class="anchor" aria-hidden="true" tabindex="-1" href="#saving-and-opening"><span class="octicon octicon-link"></span></a>Saving and Opening</h3>
+    <p>Your drawing is saved in this browser shortly after every change, and is back when you return. The status at the bottom right tells whether that worked. "File > Clear saved state" removes it from the browser; your current drawing stays open, and is saved again once you change it.</p>
+    <p>To keep or share a drawing, use "File > Save", which downloads a JSON file. Open it again with "File > Open…".</p>
+    <h3 id="exporting-images"><a class="anchor" aria-hidden="true" tabindex="-1" href="#exporting-images"><span class="octicon octicon-link"></span></a>Exporting Images</h3>
+    <p>"Export image…" (<code>Ctrl/Cmd+E</code>) creates a PNG or SVG:</p>
     <ul>
-      <li>Remove duplicate edges: Eliminate any edges between the same two nodes in the graph</li>
-      <li>Remove self-edges: Remove any edges that connect a node to itself</li>
-      <li>Force balance step: Adjust node positions to balance forces in the graph, similar to what's documented <a href="https://pubs.acs.org/doi/10.1021/acs.macromol.9b01766">here</a></li>
-      <li>Position equilibration step: Further refine node positions by moving them away from each other, at most one radius approximately</li>
-      <li>Remove bifunctional nodes: Remove nodes that have exactly two connections, merge these two connections to one</li>
-      <li>Merge connection by edge color: Combine edges of the same color</li>
-      <li>Select vertices with stroke: Select nodes based on their outline color</li>
-      <li>Disable PBC: Turn off the periodic boundary conditions. This also applies to the simulation tools: force balance and position equilibration then use the direct distances between nodes, and nodes stay in the box rather than wrapping around to the other side</li>
+      <li><strong>Size</strong>: common widths of journal columns and slides, or a custom one in mm or pixels. The dialog shows the resulting number of pixels</li>
+      <li><strong>Transparent background</strong> and <strong>border</strong>: by default, images are transparent and have no border</li>
     </ul>
-    <h3 id="auto-save-and-state-persistence"><a class="anchor" aria-hidden="true" tabindex="-1" href="#auto-save-and-state-persistence"><span class="octicon octicon-link"></span></a>Auto-Save and State Persistence</h3>
-    <p>The application automatically saves your work to your browser's local storage:</p>
-    <ul>
-      <li><strong>Automatic saving</strong>: Your graph and settings are saved every 30 seconds</li>
-      <li><strong>Save on exit</strong>: Your work is automatically saved when you close or reload the page</li>
-      <li><strong>Auto-restore</strong>: When you return to the application, your previous work is automatically loaded</li>
-      <li><strong>Clear saved state</strong>: Use the "Clear saved state" button to start fresh (this will not affect your current canvas)</li>
-    </ul>
-    <p>This feature ensures you never lose your work due to accidental page refreshes or browser closures.</p>
-    <h3 id="export-options"><a class="anchor" aria-hidden="true" tabindex="-1" href="#export-options"><span class="octicon octicon-link"></span></a>Export Options</h3>
-    <ul>
-      <li>Save as image: Export the graph as a PNG image</li>
-      <li>Save as SVG: Export the graph as an SVG file</li>
-      <li>Export graph: Save the graph data as a JSON file for later import</li>
-    </ul>
-    <p>These tools and settings allow for the creation of complex polymer graphs, from simple linear chains to branched structures with side chains. The various export options ensure that your work can be saved and used in different formats as needed.</p>
-    <p>The import of the JSON file is offered at the bottom of the tools.</p>
+    <p>Download the image, or copy it to the clipboard. "Copy as PNG" and "Copy as SVG" do the latter directly, with the settings you used last.</p>
     <h3 id="movie-recording"><a class="anchor" aria-hidden="true" tabindex="-1" href="#movie-recording"><span class="octicon octicon-link"></span></a>Movie Recording</h3>
     <p>Create stop-motion movies: capture states of your graph one after the other, and export them as a video with smooth transitions in between.</p>
-    <h4 id="how-to-use"><a class="anchor" aria-hidden="true" tabindex="-1" href="#how-to-use"><span class="octicon octicon-link"></span></a>How to Use</h4>
     <ol>
-      <li>Open the "Movie Recording" section in the controls and click "Start Recording"</li>
-      <li>Click "Capture Frame", or press <code>f</code>, to capture the current state of the graph</li>
-      <li>Set the "Duration per frame", i.e., how long the transition <em>to</em> the next captured frame takes. It can be different for each capture; the last captured frame is also shown for its duration at the end</li>
-      <li>Change the graph, and capture again. Repeat steps 3 and 4 as often as you like; "Remove Last" discards the latest capture</li>
-      <li>Click "Stop Recording"</li>
+      <li>Choose "Tools > Record movie" and click "Start recording"</li>
+      <li>Click "Capture frame", or press <code>F</code>, to capture the current state of the graph. The captured frames are shown below</li>
+      <li>Set the "Duration", i.e., how long the transition <em>to</em> the next captured frame takes. It can be different for each capture; the last captured frame is also shown for its duration at the end</li>
+      <li>Change the graph, and capture again. Repeat steps 3 and 4 as often as you like; "Remove last" discards the latest capture</li>
+      <li>Click "Stop"</li>
       <li>Choose how to create the movie:
         <ul>
-          <li><strong>Interpolate between frames</strong>: If enabled, nodes move smoothly from one capture to the next, while added edges and arrows grow and removed ones shrink. If disabled, each capture is shown as a static image for its duration</li>
-          <li><strong>Interpolation of positions</strong>: With "Linear", nodes move on straight paths. With "Cubic", they follow smooth curves (Catmull-Rom splines) through all captured positions, without abrupt changes of direction; this needs at least three captures</li>
-          <li><strong>Movie resolution</strong>: Full HD, 1440p or 4K (default). The canvas is scaled to fit into this resolution, keeping its aspect ratio</li>
+          <li><strong>Interpolate</strong>: If enabled, vertices move smoothly from one capture to the next, while added edges and arrows grow and removed ones shrink. If disabled, each capture is shown as a static image for its duration</li>
+          <li><strong>Linear or cubic</strong>: With "Linear", vertices move on straight paths. With "Cubic", they follow smooth curves (Catmull-Rom splines) through all captured positions, without abrupt changes of direction; this needs at least three captures</li>
+          <li><strong>Resolution</strong>: Full HD, 1440p or 4K (default). The canvas is scaled to fit into this resolution, keeping its aspect ratio</li>
         </ul>
       </li>
-      <li>Click "Create Stop-Motion Movie". Encoding takes as long as the movie itself; keep the tab open and visible meanwhile. The movie is then downloaded as a WebM video file</li>
+      <li>Click "Create movie". Encoding takes as long as the movie itself; keep the tab open and visible meanwhile. The movie is then downloaded as a WebM video file</li>
     </ol>
-    <p>To animate a simulation, capture a frame, run some force balance or position equilibration steps (see <a href="#tools">Tools</a>), and capture again.</p>
+    <p>To animate a simulation, capture a frame, run some force balance or position equilibration steps, and capture again.</p>
     <h2 id="keyboard-shortcuts"><a class="anchor" aria-hidden="true" tabindex="-1" href="#keyboard-shortcuts"><span class="octicon octicon-link"></span></a>Keyboard Shortcuts</h2>
-    <p>The Polymer Graph Sketcher supports the following keyboard shortcuts for quick access to various functions:</p>
-    <h3 id="general-actions"><a class="anchor" aria-hidden="true" tabindex="-1" href="#general-actions"><span class="octicon octicon-link"></span></a>General Actions</h3>
-    <ul>
-      <li><code>Ctrl/Cmd + s</code>: Save canvas as image and export graph</li>
-      <li><code>Ctrl/Cmd + z</code>: Undo last action</li>
-      <li><code>Ctrl/Cmd + Shift + z</code> or <code>Ctrl/Cmd + y</code>: Redo last undone action</li>
-      <li><code>a</code>: Select <u>a</u>ll nodes</li>
-      <li><code>c</code> or <code>Escape</code>: <u>C</u>lear selection</li>
-      <li><code>i</code>: <u>i</u>nvert selection</li>
-      <li><code>Backspace</code> or <code>Delete</code>: Delete selected nodes</li>
-      <li><code>f</code>: Take a snapshot/<u>f</u>rame (in stop motion movie recording mode)</li>
-    </ul>
-    <h3 id="interaction-modes"><a class="anchor" aria-hidden="true" tabindex="-1" href="#interaction-modes"><span class="octicon octicon-link"></span></a>Interaction Modes</h3>
-    <ul>
-      <li><code>d</code>: Switch to "<u>d</u>elete vertex" mode</li>
-      <li><code>r</code>: Switch to "<u>r</u>andom walk" mode</li>
-      <li><code>l</code>: Switch to "de<u>l</u>ete edge" mode</li>
-      <li><code>s</code>: Switch to "<u>s</u>elect vertex" mode</li>
-      <li><code>h</code>: Switch to "select c<u>h</u>ains" mode</li>
-      <li><code>v</code>: Switch to "add <u>v</u>ertex" (add node) mode</li>
-      <li><code>e</code>: Switch to "add <u>e</u>dge" mode</li>
-      <li><code>A</code> (<code>Shift + a</code>): Switch to "add <u>A</u>rrow" mode</li>
-      <li><code>w</code>: Switch to "delete arro<u>w</u>" mode</li>
-    </ul>
-    <p>These shortcuts provide quick access to common actions and interaction modes, enhancing the efficiency of working with the Polymer Graph Sketcher.</p>
+    <p>Press <code>?</code> in the app for the complete list. The menus show them, too.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Shortcut</th>
+          <th>Command</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>S</code>, <code>V</code>, <code>E</code>, <code>Shift+A</code>, <code>R</code></td>
+          <td>Select, add vertex, edge, arrow, random walk</td>
+        </tr>
+        <tr>
+          <td><code>X</code> (also <code>D</code>, <code>L</code>, <code>W</code>)</td>
+          <td>Erase</td>
+        </tr>
+        <tr>
+          <td><code>A</code> or <code>Ctrl/Cmd+A</code></td>
+          <td>Select all</td>
+        </tr>
+        <tr>
+          <td><code>C</code> or <code>Escape</code></td>
+          <td>Clear the selection</td>
+        </tr>
+        <tr>
+          <td><code>I</code></td>
+          <td>Invert the selection</td>
+        </tr>
+        <tr>
+          <td><code>H</code></td>
+          <td>Select the whole chain</td>
+        </tr>
+        <tr>
+          <td><code>Backspace</code> or <code>Delete</code></td>
+          <td>Delete the selected items</td>
+        </tr>
+        <tr>
+          <td>Arrow keys, with <code>Shift</code> in larger steps</td>
+          <td>Move the selected vertices</td>
+        </tr>
+        <tr>
+          <td><code>Ctrl/Cmd+C</code>, <code>X</code>, <code>V</code>, <code>D</code></td>
+          <td>Copy, cut, paste, duplicate</td>
+        </tr>
+        <tr>
+          <td><code>Ctrl/Cmd+Z</code></td>
+          <td>Undo</td>
+        </tr>
+        <tr>
+          <td><code>Ctrl/Cmd+Shift+Z</code> or <code>Ctrl/Cmd+Y</code></td>
+          <td>Redo</td>
+        </tr>
+        <tr>
+          <td><code>Ctrl/Cmd+S</code>, <code>O</code>, <code>E</code></td>
+          <td>Save, open, export image</td>
+        </tr>
+        <tr>
+          <td><code>Ctrl/Cmd</code> with <code>+</code>, <code>-</code>, <code>0</code></td>
+          <td>Zoom in, out, to 100%</td>
+        </tr>
+        <tr>
+          <td><code>Shift+1</code></td>
+          <td>Fit to window</td>
+        </tr>
+        <tr>
+          <td><code>F</code></td>
+          <td>Capture a movie frame, while recording</td>
+        </tr>
+      </tbody>
+    </table>
+    <h2 id="citing"><a class="anchor" aria-hidden="true" tabindex="-1" href="#citing"><span class="octicon octicon-link"></span></a>Citing</h2>
+    <p>If you publish images or movies made with this app, please cite it. "Help > Cite…" provides the reference as text and BibTeX.</p>
     <h2 id="development"><a class="anchor" aria-hidden="true" tabindex="-1" href="#development"><span class="octicon octicon-link"></span></a>Development</h2>
     <p>Steps to code:</p>
     <ol>
